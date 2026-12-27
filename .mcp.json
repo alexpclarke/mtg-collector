@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "carbon-mcp": {
+      "type": "http",
+      "url": "https://mcp.carbondesignsystem.com/mcp",
+      "tools": [
+        "code_audit",
+        "code_search",
+        "docs_search",
+        "get_charts",
+        "labs_search"
+      ]
+    }
+  }
+}

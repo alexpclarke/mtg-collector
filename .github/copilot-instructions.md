@@ -14,6 +14,11 @@ Follow these principles when making development decisions in this project.
 - Default to IBM Carbon components, tokens, and interaction patterns.
 - Prefer Carbon spacing, typography, and color tokens over custom styling.
 - Treat deviations from Carbon as explicit, justified tradeoffs, not accidental drift.
+- Apply these rules to UI changes in `src/main.ts`, `src/ui/**`, and `index.html`. Keep business logic in `src/domain/**`.
+- This project uses Vue 3 with `@carbon/web-components` and `@carbon/styles`, not `@carbon/react`. Check the versions in `package.json` before relying on examples; use Vue-compatible bindings and events for Web Components and import the component modules used.
+- Use the `carbon-builder` skill when available. For unfamiliar Carbon components, props, events, imports, icons, tokens, or accessibility patterns, consult the project’s `carbon-mcp` server (`code_search` or `docs_search`) before implementing; do not guess. If it is unavailable, check the pinned installed packages and official documentation when possible, and state what could not be verified. Do not silently substitute a different library or invent an API.
+- Prefer Carbon tokens and Sass modules for spacing, typography, color, layering, and breakpoints. Use existing Carbon component styles and accessibility behavior before adding custom CSS; if a deviation is necessary, explain why in the change summary and preserve keyboard access, focus behavior, accessible names, and theme contrast.
+- For UI changes, run `npm run typecheck` and `npm run build`, plus relevant tests when available. Use local linting and a browser check when practical; Carbon MCP is a reference, not a replacement for these checks. Do not send sensitive source, inventory data, or credentials to hosted tools; use public documentation queries or sanitized examples only.
 
 ## 3. Follow idiomatic modern Vue and TypeScript conventions
 

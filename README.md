@@ -35,6 +35,18 @@ Install all dependencies:
 npm ci
 ```
 
+### Carbon guidance in Copilot
+
+The repository includes Carbon-first UI instructions in `.github/copilot-instructions.md` and a hosted Carbon MCP configuration in `.mcp.json`. The connection is for design-system reference; it is not required to install, build, or run the app.
+
+1. Open this repository in VS Code and select **Copilot** in the chat session target.
+2. Open the Command Palette (`Shift+Cmd+P` on macOS) and run **Chat: Open Customizations**. Open **MCP Servers** and check for `carbon-mcp`. If it is missing, use **MCP: Add Server**, choose **HTTP**, enter `https://mcp.carbondesignsystem.com/mcp`, name it `carbon-mcp`, and choose the workspace destination if offered.
+3. Review the server trust prompt and sign in with your IBMid when asked. Each contributor authenticates separately; never commit tokens or session IDs.
+4. Start a new chat and ask: `Use Carbon MCP to find the official Web Components documentation for cds-checkbox and show the Vue event binding. Do not change files.` Expand the tool call to confirm it used `carbon-mcp` and returned documentation. A plausible answer without a tool call does not verify the connection.
+5. IBM's Carbon Builder skill is installed in this repository under `.agents/skills/carbon-builder/`, with its source and revision recorded in `skills-lock.json`. Restart VS Code if needed and check **Chat: Open Customizations > Skills** for `carbon-builder`. To install it globally for your other local Copilot projects too, run `npx skills add https://github.com/carbon-design-system/carbon-mcp/tree/main/public/skills/carbon-builder -g -a github-copilot`.
+
+The MCP supplies live reference data; the skill guides when to look it up and how to apply it. Project instructions still apply without the skill. When using a hosted tool, ask for public documentation or send sanitized examples only, never private source, inventory data, or credentials. Check results against the versions pinned in `package.json` and run the project checks; MCP guidance does not replace tests or a browser check.
+
 ## Run Locally
 
 Start the Vite dev server:
