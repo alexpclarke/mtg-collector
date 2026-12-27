@@ -47,6 +47,8 @@ The repository includes Carbon-first UI instructions in `.github/copilot-instruc
 
 The MCP supplies live reference data; the skill guides when to look it up and how to apply it. Project instructions still apply without the skill. When using a hosted tool, ask for public documentation or send sanitized examples only, never private source, inventory data, or credentials. Check results against the versions pinned in `package.json` and run the project checks; MCP guidance does not replace tests or a browser check.
 
+The app uses Carbon Web Components and Sass; keep `@carbon/styles` aligned with the version required by `@carbon/web-components`. Global setup lives in `src/ui/styles.scss`: it emits the Carbon type utility classes (for example, `cds--type-productive-heading-03`), loads self-hosted IBM Plex, and provides the responsive CSS grid. The page shell uses full-width grid columns; the options screen nests its own grid. The skip link targets the workflow content after the navigation.
+
 ## Run Locally
 
 Start the Vite dev server:

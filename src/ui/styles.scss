@@ -1,13 +1,15 @@
 // Carbon Sass modules — emit reset, theme tokens, type scale, layer tokens,
 // zone selectors (.cds--white / .cds--g10 / .cds--g90 / .cds--g100), and
 // only the component styles actually used by this app.
-@use "@carbon/styles/scss/config";
+@use "@carbon/styles/scss/config" with ($font-path: "@ibm/plex");
 @use "@carbon/styles/scss/reset";
 @use "@carbon/styles/scss/themes";
 @use "@carbon/styles/scss/theme" with ($theme: themes.$white);
-@use "@carbon/styles/scss/type";
+@use "@carbon/styles/scss/fonts" with ($fonts: (IBM-Plex-Serif: false));
+@use "@carbon/styles/scss/type" as type;
 @use "@carbon/styles/scss/layer";
 @use "@carbon/styles/scss/zone";
+@use "@carbon/styles/scss/grid";
 @use "@carbon/styles/scss/spacing" as spacing;
 @use "@carbon/styles/scss/breakpoint" as bp;
 
@@ -27,6 +29,7 @@
 @use "@carbon/styles/scss/components/select";
 @use "@carbon/styles/scss/components/tag";
 @use "@carbon/styles/scss/components/tooltip";
+@include type.type-classes;
 
 // App styles
 
@@ -42,6 +45,7 @@ body {
   --app-accent-hover: #0e6027;
   --app-accent-active: #044317;
   --app-focus: #24a148;
+  --app-button-text: var(--cds-text-on-color);
   --cds-link-primary: var(--app-accent);
   --cds-link-primary-hover: var(--app-accent-hover);
   --cds-border-interactive: var(--app-accent);
@@ -57,6 +61,7 @@ body {
   --app-accent-hover: #6fdc8c;
   --app-accent-active: #8de2a6;
   --app-focus: #42be65;
+  --app-button-text: var(--cds-text-inverse);
   --cds-link-primary: var(--app-accent);
   --cds-link-primary-hover: var(--app-accent-hover);
   --cds-border-interactive: var(--app-accent);
@@ -71,7 +76,12 @@ body {
     min-height: 100vh;
     max-width: 1200px;
   margin: 0 auto;
-    padding: 0 spacing.$spacing-07 spacing.$spacing-09;
+    padding: 0 0 spacing.$spacing-09;
+}
+
+.app-content:focus-visible {
+  outline: 2px solid var(--cds-focus);
+  outline-offset: 2px;
 }
 
 .section-gap {
@@ -94,30 +104,32 @@ body {
 }
 
 .brand-mark {
+    @include type.type-style("label-01");
+
     display: grid;
     width: 2.75rem;
     height: 2.75rem;
     place-items: center;
     border-radius: 3px;
     background: var(--app-accent);
-    color: var(--cds-text-on-color);
-    font-size: 0.75rem;
-    font-weight: 600;
+    color: var(--app-button-text);
+    font-weight: type.font-weight("semibold");
     letter-spacing: 0.04em;
 }
 
 .brand-name {
+    @include type.type-style("heading-02");
+
     color: var(--cds-text-primary);
-    font-size: 1rem;
-    font-weight: 600;
 }
 
 .brand-caption,
 .eyebrow,
 .metric-kicker {
+    @include type.type-style("label-01");
+
     color: var(--cds-text-secondary);
-    font-size: 0.6875rem;
-    font-weight: 600;
+    font-weight: type.font-weight("semibold");
     letter-spacing: 0.08em;
 }
 
@@ -174,12 +186,13 @@ body {
 }
 
 .workflow-steps {
+    @include type.type-style("label-01");
+
     display: flex;
     align-items: center;
     gap: spacing.$spacing-03;
     padding-bottom: spacing.$spacing-02;
     color: var(--cds-text-secondary);
-    font-size: 0.75rem;
     white-space: nowrap;
 }
 
@@ -218,14 +231,14 @@ body {
 }
 
 .workflow-step-number {
+    @include type.type-style("code-01");
+
     color: var(--cds-text-helper);
-    font-family: var(--cds-code-01-font-family, monospace);
-    font-size: 0.6875rem;
 }
 
 .workflow-step--active .workflow-step-number {
     color: var(--app-accent);
-    font-weight: 600;
+    font-weight: type.font-weight("semibold");
 }
 
 .workflow-connector {
@@ -246,6 +259,8 @@ body {
 }
 
 .section-index {
+    @include type.type-style("code-01");
+
     display: grid;
     width: 2.5rem;
     height: 2.5rem;
@@ -254,8 +269,6 @@ body {
     border: 1px solid var(--cds-border-strong-01);
     border-radius: 3px;
     color: var(--app-accent);
-    font-family: var(--cds-code-01-font-family, monospace);
-    font-size: 0.875rem;
 }
 
 .section-heading .eyebrow {
@@ -353,6 +366,10 @@ body {
     padding-block: spacing.$spacing-05;
     padding-inline: spacing.$spacing-06;
     white-space: nowrap;
+}
+
+.controls-run:not(:disabled) {
+  color: var(--app-button-text);
 }
 
 .button-arrow {
@@ -576,7 +593,6 @@ body {
 
 .box-label-link {
   justify-self: start;
-  font: inherit;
   text-align: left;
   cursor: pointer;
   color: var(--cds-text-primary);
@@ -664,11 +680,12 @@ body {
 }
 
 .codes {
+  @include type.type-style("code-01");
+
   margin-top: spacing.$spacing-03;
   padding: spacing.$spacing-03;
   border: 0;
   background: var(--cds-layer-01);
-  font-size: var(--cds-code-01-font-size);
   color: var(--cds-text-secondary);
   line-height: 1.5;
   white-space: pre-wrap;
@@ -741,13 +758,13 @@ body {
 }
 
 .card-number {
+  @include type.type-style("code-01");
+
   flex-shrink: 0;
 
   /* Intentional: fixed floor keeps collector numbers aligned in list rows. */
   min-width: 50px;
   color: var(--cds-text-secondary);
-  font-size: var(--cds-code-01-font-size);
-  font-family: var(--cds-code-01-font-family, monospace);
 }
 
 .card-name {
@@ -814,7 +831,6 @@ body {
   color: var(--cds-link-primary);
   background: none;
   border: 0;
-  font: inherit;
 }
 
 .set-header-link:hover {
@@ -866,8 +882,8 @@ body {
   }
 
   .app-shell {
-    padding-right: spacing.$spacing-08;
-    padding-left: spacing.$spacing-08;
+    padding-right: spacing.$spacing-03;
+    padding-left: spacing.$spacing-03;
   }
 
   .box-modal-content .set-columns {
@@ -876,11 +892,6 @@ body {
 }
 
 @media (width <= 36rem) {
-  .app-shell {
-    padding-right: spacing.$spacing-04;
-    padding-left: spacing.$spacing-04;
-  }
-
   .app-header {
     align-items: flex-start;
   }

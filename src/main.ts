@@ -7,6 +7,7 @@
 import { createApp, ref, computed, watch, nextTick } from "vue";
 import Papa from "papaparse";
 import "./ui/styles.scss";
+import "@carbon/web-components/es/components/skip-to-content/index.js";
 import { resetRunOutputRefs, applyRunFailure } from "./ui/run-state.ts";
 import { loadScryfallSets, fetchScryfallDataTimestamp, resolveCardsByIdentifier, applyResolutionToInventoryRows, buildScryfallCardUrl } from "./services/scryfall.ts";
 import { FOREIGN_BOX_LABEL } from "./domain/constants.ts";
@@ -22,7 +23,7 @@ import SettingText from "./ui/settings/SettingText.vue";
 import SettingInteger from "./ui/settings/SettingInteger.vue";
 import SettingDropdown from "./ui/settings/SettingDropdown.vue";
 
-createApp({
+const app = createApp({
   components: { SettingCheckbox, SettingText, SettingInteger, SettingDropdown },
   setup() {
     const currentStep = ref(1);
@@ -335,13 +336,15 @@ createApp({
     };
   },
   template: `
-    <main class="app-shell cds--content">
-      <header class="app-header">
+    <cds-skip-to-content href="#main-content">Skip to main content</cds-skip-to-content>
+    <main class="app-shell">
+      <div class="app-layout cds--css-grid cds--css-grid--full-width">
+      <header class="app-header cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16">
         <div class="brand-lockup">
           <div class="brand-mark" aria-hidden="true">MTG</div>
           <div>
             <div class="brand-name">MTG Collector</div>
-            <div class="brand-caption cds--label">COLLECTION WORKSPACE</div>
+            <div class="brand-caption cds--type-label">COLLECTION WORKSPACE</div>
           </div>
         </div>
         <div class="privacy-chip cds--tag cds--tag--green">
@@ -350,11 +353,11 @@ createApp({
         </div>
       </header>
 
-      <section class="hero-intro">
+      <section class="hero-intro cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16">
         <div>
-          <p class="eyebrow cds--label">THE BOX PLANNER</p>
+          <p class="eyebrow cds--type-label">THE BOX PLANNER</p>
           <h1 class="hero-title">Give every set<br /><span>a place.</span></h1>
-          <p class="hero-description cds--body-long-01">
+          <p class="hero-description cds--type-body-long-01">
             Turn your inventory into a thoughtful, set-by-set storage plan.
           </p>
         </div>
@@ -397,12 +400,13 @@ createApp({
         </nav>
       </section>
 
+      <div id="main-content" class="app-content cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16" tabindex="-1">
       <section v-if="currentStep === 1" class="workbench cds--tile top-box" aria-labelledby="inventory-heading">
         <div class="section-heading">
           <span class="section-index">01</span>
           <div>
-            <h2 id="inventory-heading" class="cds--productive-heading-03">Upload your inventory</h2>
-            <p class="section-description cds--body-compact-01">Upload a CSV export to map your collection into storage boxes.</p>
+            <h2 id="inventory-heading" class="cds--type-productive-heading-03">Upload your inventory</h2>
+            <p class="section-description cds--type-body-compact-01">Upload a CSV export to map your collection into storage boxes.</p>
           </div>
         </div>
 
@@ -436,7 +440,7 @@ createApp({
         </div>
 
         <div class="controls-secondary">
-          <span class="run-caption cds--helper-text-01">CSV files are processed in your browser.</span>
+          <span class="run-caption cds--type-helper-text-01">CSV files are processed in your browser.</span>
           <button
             class="cds--btn cds--btn--primary controls-run"
             :disabled="loading || !file"
@@ -452,8 +456,8 @@ createApp({
         <div class="section-heading">
           <span class="section-index">02</span>
           <div>
-            <h2 id="options-heading" class="cds--productive-heading-03">Set your packing options</h2>
-            <p class="section-description cds--body-compact-01">Choose how your cards should be grouped and packed.</p>
+            <h2 id="options-heading" class="cds--type-productive-heading-03">Set your packing options</h2>
+            <p class="section-description cds--type-body-compact-01">Choose how your cards should be grouped and packed.</p>
           </div>
         </div>
 
@@ -487,7 +491,7 @@ createApp({
         </div>
 
         <div class="controls-secondary">
-          <span class="run-caption cds--helper-text-01">
+          <span class="run-caption cds--type-helper-text-01">
             {{ hasCurrentPlan ? 'Your packing plan is up to date.' : 'Review settings, then build your packing plan.' }}
           </span>
           <button class="cds--btn cds--btn--primary controls-run" @click="run" :disabled="loading || !canRun">
@@ -509,46 +513,46 @@ createApp({
           <div class="section-heading">
             <span class="section-index section-index--results">03</span>
             <div>
-              <p class="eyebrow cds--label">YOUR COLLECTION, ORGANIZED</p>
-              <h2 id="results-heading" class="cds--productive-heading-04">Your packing plan</h2>
-              <p class="section-description cds--body-compact-01">A set-by-set view of how your collection fits into storage.</p>
+              <p class="eyebrow cds--type-label">YOUR COLLECTION, ORGANIZED</p>
+              <h2 id="results-heading" class="cds--type-productive-heading-04">Your packing plan</h2>
+              <p class="section-description cds--type-body-compact-01">A set-by-set view of how your collection fits into storage.</p>
             </div>
           </div>
         </div>
 
         <div class="metrics">
           <article class="metric-card cds--tile">
-            <span class="metric-kicker cds--label">TOTAL INVENTORY</span>
-            <strong class="metric-value cds--productive-heading-03">{{ totalCards.toLocaleString() }}</strong>
-            <span class="metric-footnote cds--helper-text-01">cards placed</span>
+            <span class="metric-kicker cds--type-label">TOTAL INVENTORY</span>
+            <strong class="metric-value cds--type-productive-heading-03">{{ totalCards.toLocaleString() }}</strong>
+            <span class="metric-footnote cds--type-helper-text-01">cards placed</span>
           </article>
           <article class="metric-card cds--tile">
-            <span class="metric-kicker cds--label">STORAGE PLAN</span>
-            <strong class="metric-value cds--productive-heading-03">{{ boxCount }}</strong>
-            <span class="metric-footnote cds--helper-text-01">{{ boxCount === 1 ? 'box planned' : 'boxes planned' }}</span>
+            <span class="metric-kicker cds--type-label">STORAGE PLAN</span>
+            <strong class="metric-value cds--type-productive-heading-03">{{ boxCount }}</strong>
+            <span class="metric-footnote cds--type-helper-text-01">{{ boxCount === 1 ? 'box planned' : 'boxes planned' }}</span>
           </article>
           <article class="metric-card metric-card--accent cds--tile">
-            <span class="metric-kicker cds--label">BOX CAPACITY</span>
-            <strong class="metric-value cds--productive-heading-03">{{ Number(activeSettings["box-capacity"]).toLocaleString() }}</strong>
-            <span class="metric-footnote cds--helper-text-01">cards per box</span>
+            <span class="metric-kicker cds--type-label">BOX CAPACITY</span>
+            <strong class="metric-value cds--type-productive-heading-03">{{ Number(activeSettings["box-capacity"]).toLocaleString() }}</strong>
+            <span class="metric-footnote cds--type-helper-text-01">cards per box</span>
           </article>
         </div>
 
         <div v-if="!boxes.length" class="results-empty cds--tile">
-          <p class="cds--body-long-01">No boxes were created from this inventory. Go back to review the file or adjust your options.</p>
+          <p class="cds--type-body-long-01">No boxes were created from this inventory. Go back to review the file or adjust your options.</p>
         </div>
 
         <template v-else>
           <div class="box-list-heading">
-            <h3 class="cds--productive-heading-02">Box breakdown</h3>
-            <span class="cds--helper-text-01">{{ boxCount }} {{ boxCount === 1 ? 'box' : 'boxes' }}</span>
+            <h3 class="cds--type-productive-heading-02">Box breakdown</h3>
+            <span class="cds--type-helper-text-01">{{ boxCount }} {{ boxCount === 1 ? 'box' : 'boxes' }}</span>
           </div>
 
           <section v-for="(box, i) in boxes" :key="i" class="box-card cds--tile">
             <div class="box-top">
-              <div class="box-index cds--heading-compact-01">{{ String(i + 1).padStart(2, '0') }}</div>
-              <button type="button" class="box-label-link cds--link cds--productive-heading-03" @click="selectedBoxIndex = i">{{ box.label }}</button>
-              <div class="box-total cds--body-compact-01"><strong>{{ box.totalCount.toLocaleString() }}</strong><span> / {{ activeSettings["box-capacity"].toLocaleString() }} cards</span></div>
+              <div class="box-index cds--type-heading-compact-01">{{ String(i + 1).padStart(2, '0') }}</div>
+              <button type="button" class="box-label-link cds--link cds--type-productive-heading-03" @click="selectedBoxIndex = i">{{ box.label }}</button>
+              <div class="box-total cds--type-body-compact-01"><strong>{{ box.totalCount.toLocaleString() }}</strong><span> / {{ activeSettings["box-capacity"].toLocaleString() }} cards</span></div>
             </div>
 
             <div class="track" role="group" :aria-label="box.label + ': ' + box.totalCount + ' cards across ' + box.sets.length + ' sets'">
@@ -598,9 +602,9 @@ createApp({
         <div class="section-heading review-heading">
           <span class="section-index section-index--review">!</span>
           <div>
-            <p class="eyebrow cds--label">A FEW THINGS NEED A LOOK</p>
-            <h2 class="cds--productive-heading-03">Review unmatched cards</h2>
-            <p class="section-description cds--body-compact-01">{{ missingEditionTotal }} {{ missingEditionTotal === 1 ? 'card needs' : 'cards need' }} an edition check.</p>
+            <p class="eyebrow cds--type-label">A FEW THINGS NEED A LOOK</p>
+            <h2 class="cds--type-productive-heading-03">Review unmatched cards</h2>
+            <p class="section-description cds--type-body-compact-01">{{ missingEditionTotal }} {{ missingEditionTotal === 1 ? 'card needs' : 'cards need' }} an edition check.</p>
           </div>
         </div>
         <ul class="cds--accordion cds--accordion--start">
@@ -613,7 +617,7 @@ createApp({
             </button>
             <div class="cds--accordion__wrapper">
               <div class="cds--accordion__content">
-                <p v-if="resolutionSummary" class="cds--body-compact-01 review-resolution-note">{{ resolutionSummary }}</p>
+                <p v-if="resolutionSummary" class="cds--type-body-compact-01 review-resolution-note">{{ resolutionSummary }}</p>
                 <table class="missing-table cds--data-table cds--data-table--compact">
                   <thead>
                     <tr>
@@ -629,7 +633,7 @@ createApp({
                     <tr
                       v-for="m in missingEditionList"
                       :key="m.reason + m.name + m.edition + m.language + m.code"
-                      class="missing-row cds--body-compact-01"
+                      class="missing-row cds--type-body-compact-01"
                       :class="{ 'missing-row-link': m.scryfallId }"
                       :tabindex="m.scryfallId ? 0 : undefined"
                       @click="m.scryfallId && openExternalLink(buildScryfallCardUrl({ scryfallId: m.scryfallId, setCode: m.code, collectorNumber: m.collectorNumber, language: m.language }))"
@@ -651,9 +655,13 @@ createApp({
         </ul>
       </section>
 
-      <div class="app-footer-note cds--helper-text-01">
+      </div>
+
+      <div class="app-footer-note cds--type-helper-text-01 cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16">
         <span>Powered by GitroHub</span>
         <template v-if="dataTimestamp"><br><span>Data last updated {{ dataTimestamp }}</span></template>
+      </div>
+
       </div>
 
       <div
@@ -661,10 +669,10 @@ createApp({
         class="segment-tooltip segment-tooltip-floating cds--tile cds--layer-three"
         :style="{ left: hoverPosition.x + 'px', top: hoverPosition.y + 'px', borderLeftColor: colorForIndex(boxes[hoveredSegment.boxIndex].colorOffset + hoveredSegment.segmentIndex) }"
       >
-        <p class="cds--productive-heading-01">{{ hoveredSegment.setInfo.name || formatSetCode(hoveredSegment.setInfo.code) }}</p>
+        <p class="cds--type-productive-heading-01">{{ hoveredSegment.setInfo.name || formatSetCode(hoveredSegment.setInfo.code) }}</p>
         <div
           v-if="hoveredSegment.setInfo.setType === 'foreign-language'"
-          class="segment-tooltip-grid cds--body-compact-01"
+          class="segment-tooltip-grid cds--type-body-compact-01"
         >
           <div class="segment-tooltip-label">Language</div>
           <div>{{ hoveredSegment.setInfo.language || 'Unknown' }}</div>
@@ -673,7 +681,7 @@ createApp({
           <div class="segment-tooltip-label">Sets</div>
           <div>{{ (hoveredSegment.setInfo.codes || []).join(', ') || 'Unknown' }}</div>
         </div>
-        <div v-else class="segment-tooltip-grid cds--body-compact-01">
+        <div v-else class="segment-tooltip-grid cds--type-body-compact-01">
           <div class="segment-tooltip-label">Code</div>
           <div>{{ formatSetCode(hoveredSegment.setInfo.code) }}</div>
           <div class="segment-tooltip-label">Count</div>
@@ -720,14 +728,14 @@ createApp({
                 >
                   <button
                     type="button"
-                    class="set-header set-header-link cds--link cds--productive-heading-02"
+                    class="set-header set-header-link cds--link cds--type-productive-heading-02"
                     @click="selectedSetInfo = setGroup.setInfo"
                   >
                     {{ setGroup.setInfo.name }} ({{ formatSetCode(setGroup.setInfo.code) }})
                   </button>
                   <div class="card-list">
                     <div
-                      class="cds--tile card-row cds--body-compact-01"
+                      class="cds--tile card-row cds--type-body-compact-01"
                       v-for="card in setGroup.cards"
                       :key="cardRowKey(card)"
                       :class="{ 'card-row-link': card.scryfallId }"
@@ -776,10 +784,10 @@ createApp({
                 :key="setGroup.code + setGroup.name"
                 class="set-group"
               >
-                <div class="set-header cds--productive-heading-02">{{ setGroup.name }} ({{ setGroup.code }})</div>
+                <div class="set-header cds--type-productive-heading-02">{{ setGroup.name }} ({{ setGroup.code }})</div>
                 <div class="card-list">
                   <div
-                    class="cds--tile card-row cds--body-compact-01"
+                    class="cds--tile card-row cds--type-body-compact-01"
                     v-for="card in setGroup.cards"
                     :key="cardRowKey(card)"
                     :class="{ 'card-row-link': card.scryfallId }"
@@ -797,7 +805,7 @@ createApp({
             </template>
             <div v-else class="card-list">
               <div
-                class="cds--tile card-row cds--body-compact-01"
+                class="cds--tile card-row cds--type-body-compact-01"
                 v-for="card in (selectedSetInfo.cards || [])"
                 :key="cardRowKey(card)"
                 :class="{ 'card-row-link': card.scryfallId }"
@@ -816,4 +824,7 @@ createApp({
       </div>
     </main>
   `,
-}).mount("#app");
+});
+
+app.config.compilerOptions.isCustomElement = (tag) => tag.startsWith("cds-");
+app.mount("#app");
