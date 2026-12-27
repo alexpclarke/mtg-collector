@@ -67,3 +67,14 @@ test("given the page shell when rendered then the skip link targets focusable co
   assert.ok(template.indexOf('class="workflow-steps"') < template.indexOf('id="main-content"'));
   assert.match(css, /\.app-content:focus-visible \{\s*outline: 2px solid var\(--cds-focus\)/);
 });
+
+test("given workflow transitions when rendered then Carbon steps and headings provide focus and live status", () => {
+  const template = readFileSync("src/main.ts", "utf8");
+
+  assert.match(template, /<cds-progress-indicator[\s\S]*:onChange\.prop="onStepChange"/);
+  assert.match(template, /<cds-progress-step[\s\S]*:state\.attr="stepState\(step\.number\)"/);
+  assert.equal((template.match(/ref="stepHeading" tabindex="-1"/g) ?? []).length, 3);
+  assert.match(template, /role="status" aria-live="polite" aria-atomic="true"/);
+  assert.match(template, /<cds-inline-notification[\s\S]*kind="error"[\s\S]*role="alert"/);
+  assert.match(template, /aria-labelledby="packing-error-title"[\s\S]*id="packing-error-title" slot="title"/);
+});

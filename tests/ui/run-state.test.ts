@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resetRunOutputRefs, applyRunFailure } from "../../src/ui/run-state.ts";
+import { resetRunOutputRefs, applyRunFailure, canNavigateWorkflowStep, workflowStepState, toRunErrorMessage } from "../../src/ui/run-state.ts";
 
 function ref(value) {
   return { value };
@@ -56,4 +56,45 @@ test("given a run failure when applying failure state then outputs are cleared a
   assert.equal(refs.selectedSetInfo.value, null);
   assert.equal(refs.hoveredSegment.value, null);
   assert.equal(refs.error.value, "network down");
+});
+
+test("given a previous plan when a rebuild fails then the output is preserved and transient selections are cleared", () => {
+  const boxes = [{ label: "2020", totalCount: 100, sets: [] }];
+  const refs = {
+    boxes: ref(boxes),
+    missingEditionList: ref([{ name: "Card" }]),
+    missingEditionTotal: ref(7),
+    totalCards: ref(123),
+    selectedBoxIndex: ref(2),
+    selectedSetInfo: ref({ code: "abc" }),
+    hoveredSegment: ref({ boxIndex: 1 }),
+    error: ref(""),
+  };
+
+  applyRunFailure(refs, new Error("Failed to fetch ./data/sets.json.gz: 503"), { preserveOutput: true });
+
+  assert.equal(refs.boxes.value, boxes);
+  assert.deepEqual(refs.missingEditionList.value, [{ name: "Card" }]);
+  assert.equal(refs.missingEditionTotal.value, 7);
+  assert.equal(refs.totalCards.value, 123);
+  assert.equal(refs.selectedBoxIndex.value, null);
+  assert.equal(refs.selectedSetInfo.value, null);
+  assert.equal(refs.hoveredSegment.value, null);
+  assert.equal(refs.error.value, "Could not load the Scryfall data. Check your connection and try again.");
+});
+
+test("given a previous plan when inputs change then output remains navigable and completed steps retain their state", () => {
+  assert.equal(canNavigateWorkflowStep(1, false, true), true);
+  assert.equal(canNavigateWorkflowStep(2, false, true), false);
+  assert.equal(canNavigateWorkflowStep(3, false, true), true);
+  assert.equal(canNavigateWorkflowStep(3, true, false), false);
+  assert.equal(workflowStepState(1, 2, true, true), "complete");
+  assert.equal(workflowStepState(2, 2, true, true), "current");
+  assert.equal(workflowStepState(3, 2, true, true), "complete");
+  assert.equal(workflowStepState(3, 1, true, false), "incomplete");
+});
+
+test("given a packing error when displaying it then network failures are explained and validation errors stay specific", () => {
+  assert.equal(toRunErrorMessage(new TypeError("Failed to fetch")), "Could not load the Scryfall data. Check your connection and try again.");
+  assert.equal(toRunErrorMessage(new Error("Box capacity must be a positive number.")), "Box capacity must be a positive number.");
 });

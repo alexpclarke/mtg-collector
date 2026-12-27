@@ -7,8 +7,11 @@
 import { createApp, ref, computed, watch, nextTick } from "vue";
 import Papa from "papaparse";
 import "./ui/styles.scss";
+import "@carbon/web-components/es/components/notification/inline-notification.js";
+import "@carbon/web-components/es/components/progress-indicator/progress-indicator.js";
+import "@carbon/web-components/es/components/progress-indicator/progress-step.js";
 import "@carbon/web-components/es/components/skip-to-content/index.js";
-import { resetRunOutputRefs, applyRunFailure } from "./ui/run-state.ts";
+import { resetRunOutputRefs, applyRunFailure, canNavigateWorkflowStep, workflowStepState } from "./ui/run-state.ts";
 import { loadScryfallSets, fetchScryfallDataTimestamp, resolveCardsByIdentifier, applyResolutionToInventoryRows, buildScryfallCardUrl } from "./services/scryfall.ts";
 import { FOREIGN_BOX_LABEL } from "./domain/constants.ts";
 import "./ui/theme.ts";
@@ -30,6 +33,7 @@ const app = createApp({
     const file = ref(null);
     const loading = ref(false);
     const error = ref("");
+    const statusMessage = ref("");
     const isFileDragOver = ref(false);
     const boxes = ref([]);
     const missingEditionList = ref([]);
@@ -65,14 +69,26 @@ const app = createApp({
     const reviewOpen = ref(false);
     const boxModalEl = ref(null);
     const setModalEl = ref(null);
+    const stepHeading = ref(null);
+    const runButton = ref(null);
+    const workflowSteps = [
+      { number: 1, label: "Upload" },
+      { number: 2, label: "Options" },
+      { number: 3, label: "Output" },
+    ];
 
     // ── Computed ──────────────────────────────────────────────────────────────
 
     // Total number of packed boxes — displayed in the results summary.
     const boxCount = computed(() => boxes.value.length);
+    const hasPlan = computed(() => Boolean(activeFile.value));
     const hasCurrentPlan = computed(() => {
-      if (!activeFile.value || fileFingerprint(file.value) !== fileFingerprint(activeFile.value)) return false;
+      if (!hasPlan.value || fileFingerprint(file.value) !== fileFingerprint(activeFile.value)) return false;
       return SETTINGS.every((setting) => settingRefs[setting.id] === activeSettings.value[setting.id]);
+    });
+    const hasStalePlan = computed(() => hasPlan.value && !hasCurrentPlan.value);
+    watch(hasStalePlan, (stale) => {
+      if (stale) statusMessage.value = "";
     });
     // True when all preconditions for running are met: a file is selected,
     // the box capacity is valid, and the current file+settings differ from
@@ -84,14 +100,35 @@ const app = createApp({
     });
 
     function canNavigateToStep(step) {
-      if (step === 1) return true;
-      if (!file.value) return false;
-      if (step === 2) return true;
-      return step === 3 && hasCurrentPlan.value;
+      return canNavigateWorkflowStep(step, Boolean(file.value), hasPlan.value);
     }
 
-    function navigateToStep(step) {
-      if (!loading.value && canNavigateToStep(step)) currentStep.value = step;
+    function stepState(step) {
+      return workflowStepState(step, currentStep.value, Boolean(file.value), hasPlan.value);
+    }
+
+    function stepStatus(step) {
+      const state = stepState(step);
+      if (state === "current") return "Current step";
+      if (state === "complete") return "Completed step";
+      return "Not started";
+    }
+
+    async function focusStepHeading() {
+      await nextTick();
+      stepHeading.value?.focus();
+    }
+
+    async function navigateToStep(step, moveFocus = true) {
+      if (loading.value || !canNavigateToStep(step)) return;
+      if (currentStep.value !== step) {
+        currentStep.value = step;
+        if (moveFocus) await focusStepHeading();
+      }
+    }
+
+    function onStepChange(event) {
+      navigateToStep(event.detail.index + 1, false);
     }
 
     // ── File input handlers ───────────────────────────────────────────────────
@@ -181,6 +218,7 @@ const app = createApp({
     //   8. Write results to reactive refs for the template to render
     async function run() {
       error.value = "";
+      statusMessage.value = "";
       resolutionSummary.value = "";
       if (!file.value) {
         error.value = "Choose a CSV file first.";
@@ -199,9 +237,10 @@ const app = createApp({
         selectedBoxIndex,
         selectedSetInfo,
         hoveredSegment,
-      });
+      }, { preserveOutput: true });
 
       loading.value = true;
+      statusMessage.value = "Building packing plan.";
       try {
         const [{ sets: scryfallSets }, rows] = await Promise.all([
           loadScryfallSets(),
@@ -266,7 +305,11 @@ const app = createApp({
           resolutionSummary.value = `Resolved ${resolvedCount} review cards by Scryfall ID (${firstCount} -> ${parsed.missingEditionTotal}).${unresolvedPart}`;
         }
         currentStep.value = 3;
+        statusMessage.value = "Packing plan ready.";
+        await focusStepHeading();
       } catch (e) {
+        statusMessage.value = "";
+        console.error("Packing failed:", e);
         applyRunFailure(
           {
             boxes,
@@ -278,10 +321,15 @@ const app = createApp({
             hoveredSegment,
             error,
           },
-          e
+          e,
+          { preserveOutput: true }
         );
       } finally {
         loading.value = false;
+        if (error.value && currentStep.value === 2) {
+          await nextTick();
+          if (document.activeElement === document.body) runButton.value?.focus();
+        }
       }
     }
 
@@ -291,6 +339,7 @@ const app = createApp({
       file,
       loading,
       error,
+      statusMessage,
       isFileDragOver,
       boxes,
       missingEditionList,
@@ -298,7 +347,9 @@ const app = createApp({
       resolutionSummary,
       totalCards,
       boxCount,
+      hasPlan,
       hasCurrentPlan,
+      hasStalePlan,
       canRun,
       onFileChange,
       onFileDragOver,
@@ -318,6 +369,12 @@ const app = createApp({
       selectedSetInfo,
       canNavigateToStep,
       navigateToStep,
+      onStepChange,
+      stepState,
+      stepStatus,
+      stepHeading,
+      runButton,
+      workflowSteps,
       reviewOpen,
       boxModalEl,
       setModalEl,
@@ -344,7 +401,7 @@ const app = createApp({
           <div class="brand-mark" aria-hidden="true">MTG</div>
           <div>
             <div class="brand-name">MTG Collector</div>
-            <div class="brand-caption cds--type-label">COLLECTION WORKSPACE</div>
+            <div class="brand-caption cds--type-label-01">COLLECTION WORKSPACE</div>
           </div>
         </div>
         <div class="privacy-chip cds--tag cds--tag--green">
@@ -355,57 +412,47 @@ const app = createApp({
 
       <section class="hero-intro cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16">
         <div>
-          <p class="eyebrow cds--type-label">THE BOX PLANNER</p>
+          <p class="eyebrow cds--type-label-01">THE BOX PLANNER</p>
           <h1 class="hero-title">Give every set<br /><span>a place.</span></h1>
           <p class="hero-description cds--type-body-long-01">
             Turn your inventory into a thoughtful, set-by-set storage plan.
           </p>
         </div>
         <nav class="workflow-steps" aria-label="Packing steps">
-          <button
-            type="button"
-            class="workflow-step"
-            :class="{ 'workflow-step--active': currentStep === 1, 'workflow-step--complete': currentStep > 1 }"
-            :aria-current="currentStep === 1 ? 'step' : undefined"
-            :disabled="loading || !canNavigateToStep(1)"
-            @click="navigateToStep(1)"
+          <cds-progress-indicator
+            class="workflow-progress"
+            :current-index="currentStep - 1"
+            :onChange.prop="onStepChange"
           >
-            <span class="workflow-step-number">01</span>
-            <span>Upload</span>
-          </button>
-          <span class="workflow-connector" aria-hidden="true"></span>
-          <button
-            type="button"
-            class="workflow-step"
-            :class="{ 'workflow-step--active': currentStep === 2, 'workflow-step--complete': currentStep > 2 }"
-            :aria-current="currentStep === 2 ? 'step' : undefined"
-            :disabled="loading || !canNavigateToStep(2)"
-            @click="navigateToStep(2)"
-          >
-            <span class="workflow-step-number">02</span>
-            <span>Options</span>
-          </button>
-          <span class="workflow-connector" aria-hidden="true"></span>
-          <button
-            type="button"
-            class="workflow-step"
-            :class="{ 'workflow-step--active': currentStep === 3 }"
-            :aria-current="currentStep === 3 ? 'step' : undefined"
-            :disabled="loading || !canNavigateToStep(3)"
-            @click="navigateToStep(3)"
-          >
-            <span class="workflow-step-number">03</span>
-            <span>Output</span>
-          </button>
+            <cds-progress-step
+              v-for="step in workflowSteps"
+              :key="step.number"
+              :label="step.label"
+              :state.attr="stepState(step.number)"
+              :icon-label="stepStatus(step.number)"
+              :aria-current="currentStep === step.number ? 'step' : undefined"
+              :disabled="loading || !canNavigateToStep(step.number)"
+            ></cds-progress-step>
+          </cds-progress-indicator>
         </nav>
       </section>
 
       <div id="main-content" class="app-content cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16" tabindex="-1">
+      <div class="cds--visually-hidden" role="status" aria-live="polite" aria-atomic="true">{{ statusMessage }}</div>
+      <cds-inline-notification
+        v-if="hasStalePlan"
+        class="plan-warning"
+        kind="warning"
+        title="Previous packing plan available"
+        :subtitle="currentStep === 3 ? 'This plan uses your previous file or settings. Rebuild to apply your current inputs.' : 'Your file or settings changed. View the previous plan, or rebuild it with your current inputs.'"
+        status-icon-description="Warning"
+        hide-close-button
+      ></cds-inline-notification>
       <section v-if="currentStep === 1" class="workbench cds--tile top-box" aria-labelledby="inventory-heading">
         <div class="section-heading">
           <span class="section-index">01</span>
           <div>
-            <h2 id="inventory-heading" class="cds--type-productive-heading-03">Upload your inventory</h2>
+            <h2 id="inventory-heading" ref="stepHeading" tabindex="-1" class="cds--type-productive-heading-03">Upload your inventory</h2>
             <p class="section-description cds--type-body-compact-01">Upload a CSV export to map your collection into storage boxes.</p>
           </div>
         </div>
@@ -443,6 +490,7 @@ const app = createApp({
           <span class="run-caption cds--type-helper-text-01">CSV files are processed in your browser.</span>
           <button
             class="cds--btn cds--btn--primary controls-run"
+            type="button"
             :disabled="loading || !file"
             @click="navigateToStep(2)"
           >
@@ -456,7 +504,7 @@ const app = createApp({
         <div class="section-heading">
           <span class="section-index">02</span>
           <div>
-            <h2 id="options-heading" class="cds--type-productive-heading-03">Set your packing options</h2>
+            <h2 id="options-heading" ref="stepHeading" tabindex="-1" class="cds--type-productive-heading-03">Set your packing options</h2>
             <p class="section-description cds--type-body-compact-01">Choose how your cards should be grouped and packed.</p>
           </div>
         </div>
@@ -494,18 +542,23 @@ const app = createApp({
           <span class="run-caption cds--type-helper-text-01">
             {{ hasCurrentPlan ? 'Your packing plan is up to date.' : 'Review settings, then build your packing plan.' }}
           </span>
-          <button class="cds--btn cds--btn--primary controls-run" @click="run" :disabled="loading || !canRun">
+          <button ref="runButton" type="button" class="cds--btn cds--btn--primary controls-run" @click="run" :disabled="loading || !canRun">
             {{ loading ? 'Building plan...' : hasCurrentPlan ? 'Plan is up to date' : 'Build packing plan' }}
             <span class="button-arrow" aria-hidden="true">→</span>
           </button>
         </div>
 
-        <div v-if="error" class="error cds--inline-notification cds--inline-notification--error" role="alert">
-          <div class="cds--inline-notification__details">
-            <p class="cds--inline-notification__title">Run failed</p>
-            <p class="cds--inline-notification__subtitle">{{ error }}</p>
-          </div>
-        </div>
+        <cds-inline-notification
+          v-if="error"
+          class="error"
+          kind="error"
+          :subtitle="error"
+          status-icon-description="Error"
+          aria-label="Dismiss packing error"
+          aria-labelledby="packing-error-title"
+          role="alert"
+          @cds-notification-closed="error = ''"
+        ><span id="packing-error-title" slot="title">Run failed</span></cds-inline-notification>
       </section>
 
       <section v-if="currentStep === 3" class="results-section section-gap" aria-labelledby="results-heading">
@@ -513,8 +566,8 @@ const app = createApp({
           <div class="section-heading">
             <span class="section-index section-index--results">03</span>
             <div>
-              <p class="eyebrow cds--type-label">YOUR COLLECTION, ORGANIZED</p>
-              <h2 id="results-heading" class="cds--type-productive-heading-04">Your packing plan</h2>
+              <p class="eyebrow cds--type-label-01">YOUR COLLECTION, ORGANIZED</p>
+              <h2 id="results-heading" ref="stepHeading" tabindex="-1" class="cds--type-productive-heading-04">Your packing plan</h2>
               <p class="section-description cds--type-body-compact-01">A set-by-set view of how your collection fits into storage.</p>
             </div>
           </div>
@@ -522,17 +575,17 @@ const app = createApp({
 
         <div class="metrics">
           <article class="metric-card cds--tile">
-            <span class="metric-kicker cds--type-label">TOTAL INVENTORY</span>
+            <span class="metric-kicker cds--type-label-01">TOTAL INVENTORY</span>
             <strong class="metric-value cds--type-productive-heading-03">{{ totalCards.toLocaleString() }}</strong>
             <span class="metric-footnote cds--type-helper-text-01">cards placed</span>
           </article>
           <article class="metric-card cds--tile">
-            <span class="metric-kicker cds--type-label">STORAGE PLAN</span>
+            <span class="metric-kicker cds--type-label-01">STORAGE PLAN</span>
             <strong class="metric-value cds--type-productive-heading-03">{{ boxCount }}</strong>
             <span class="metric-footnote cds--type-helper-text-01">{{ boxCount === 1 ? 'box planned' : 'boxes planned' }}</span>
           </article>
           <article class="metric-card metric-card--accent cds--tile">
-            <span class="metric-kicker cds--type-label">BOX CAPACITY</span>
+            <span class="metric-kicker cds--type-label-01">BOX CAPACITY</span>
             <strong class="metric-value cds--type-productive-heading-03">{{ Number(activeSettings["box-capacity"]).toLocaleString() }}</strong>
             <span class="metric-footnote cds--type-helper-text-01">cards per box</span>
           </article>
@@ -602,7 +655,7 @@ const app = createApp({
         <div class="section-heading review-heading">
           <span class="section-index section-index--review">!</span>
           <div>
-            <p class="eyebrow cds--type-label">A FEW THINGS NEED A LOOK</p>
+            <p class="eyebrow cds--type-label-01">A FEW THINGS NEED A LOOK</p>
             <h2 class="cds--type-productive-heading-03">Review unmatched cards</h2>
             <p class="section-description cds--type-body-compact-01">{{ missingEditionTotal }} {{ missingEditionTotal === 1 ? 'card needs' : 'cards need' }} an edition check.</p>
           </div>

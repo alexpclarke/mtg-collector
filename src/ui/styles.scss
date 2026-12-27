@@ -12,6 +12,7 @@
 @use "@carbon/styles/scss/grid";
 @use "@carbon/styles/scss/spacing" as spacing;
 @use "@carbon/styles/scss/breakpoint" as bp;
+@use "@carbon/styles/scss/utilities/visually-hidden";
 
 // Components
 @use "@carbon/styles/scss/components/accordion";
@@ -186,65 +187,22 @@ body {
 }
 
 .workflow-steps {
-    @include type.type-style("label-01");
-
-    display: flex;
-    align-items: center;
-    gap: spacing.$spacing-03;
+    width: 100%;
+    max-width: 22rem;
+    min-width: 0;
     padding-bottom: spacing.$spacing-02;
-    color: var(--cds-text-secondary);
-    white-space: nowrap;
 }
 
-.workflow-step {
-    display: flex;
-    align-items: center;
-    gap: spacing.$spacing-02;
-    padding: spacing.$spacing-02 0;
-    border: 0;
-    background: transparent;
-    color: inherit;
-    cursor: pointer;
-    font: inherit;
+.workflow-progress {
+    --cds-interactive: var(--app-accent);
+
+    width: 100%;
 }
 
-.workflow-step:hover:not(:disabled) {
-    color: var(--cds-link-primary-hover);
-}
-
-.workflow-step:focus-visible {
-    outline: 2px solid var(--cds-focus);
-    outline-offset: 2px;
-}
-
-.workflow-step:disabled {
-    cursor: not-allowed;
-    opacity: 0.5;
-}
-
-.workflow-step--active {
-    color: var(--cds-text-primary);
-}
-
-.workflow-step--complete .workflow-step-number {
-    color: var(--app-accent);
-}
-
-.workflow-step-number {
-    @include type.type-style("code-01");
-
-    color: var(--cds-text-helper);
-}
-
-.workflow-step--active .workflow-step-number {
-    color: var(--app-accent);
-    font-weight: type.font-weight("semibold");
-}
-
-.workflow-connector {
-    width: 1.25rem;
-    height: 1px;
-    background: var(--cds-border-subtle);
+.workflow-progress cds-progress-step {
+    flex: 1 1 0;
+    min-width: 0;
+    width: 0;
 }
 
 .workbench {
@@ -386,6 +344,16 @@ body {
 
 .error {
     margin-top: spacing.$spacing-05;
+}
+
+.plan-warning {
+    margin-bottom: spacing.$spacing-05;
+}
+
+.error,
+.plan-warning {
+    min-inline-size: 0;
+    max-inline-size: 100%;
 }
 
 .settings-grid {
@@ -850,12 +818,13 @@ body {
     }
 
   .hero-intro {
-    flex-direction: row;
+    flex-flow: row wrap;
     align-items: flex-end;
     justify-content: space-between;
   }
 
   .workflow-steps {
+    flex: 0 1 22rem;
     padding-bottom: spacing.$spacing-02;
   }
 
@@ -910,13 +879,7 @@ body {
   }
 
   .workflow-steps {
-    width: 100%;
-    justify-content: space-between;
-    gap: spacing.$spacing-02;
-  }
-
-  .workflow-connector {
-    width: min(1.25rem, 5vw);
+    flex-basis: 100%;
   }
 
   .workbench,

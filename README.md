@@ -119,8 +119,10 @@ npm run sync:data
 
 1. Open the app.
 2. Choose an inventory CSV file.
-3. Set box capacity.
-4. Click Run Packing.
+3. Continue to Options and set box capacity.
+4. Click Build packing plan.
+
+The step navigation lets you return to Upload or Options. After a successful run, Output remains available if you change the file or settings; it shows the previous plan until you rebuild it. A failed rebuild preserves that previous plan.
 
 The app will:
 
