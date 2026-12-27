@@ -13,6 +13,7 @@
 @use "@carbon/styles/scss/spacing" as spacing;
 @use "@carbon/styles/scss/breakpoint" as bp;
 @use "@carbon/styles/scss/utilities/visually-hidden";
+@use "@carbon/styles/scss/utilities/focus-outline" as focus;
 
 // Components
 @use "@carbon/styles/scss/components/accordion";
@@ -270,6 +271,14 @@ body {
 .controls-upload .upload-dropzone--selected {
     border-color: var(--cds-border-interactive);
     background: var(--cds-layer-accent-01);
+}
+
+.controls-upload .cds--file-container:focus-within .upload-dropzone {
+    @include focus.focus-outline("outline");
+}
+
+.upload-clear {
+    margin-top: spacing.$spacing-03;
 }
 
 .upload-mark {

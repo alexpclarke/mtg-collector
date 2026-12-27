@@ -78,3 +78,11 @@ test("given workflow transitions when rendered then Carbon steps and headings pr
   assert.match(template, /<cds-inline-notification[\s\S]*kind="error"[\s\S]*role="alert"/);
   assert.match(template, /aria-labelledby="packing-error-title"[\s\S]*id="packing-error-title" slot="title"/);
 });
+
+test("given the upload control when keyboard focused then its visible drop zone receives a Carbon focus outline", () => {
+  const template = readFileSync("src/main.ts", "utf8");
+
+  assert.match(css, /\.controls-upload \.cds--file-container:focus-within \.upload-dropzone \{\s*outline: 2px solid/);
+  assert.match(template, /class="upload-copy" aria-live="polite" aria-atomic="true"/);
+  assert.match(template, /v-if="file" type="button" class="cds--btn cds--btn--ghost upload-clear" @click="clearFile"/);
+});

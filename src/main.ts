@@ -71,6 +71,9 @@ const app = createApp({
     const setModalEl = ref(null);
     const stepHeading = ref(null);
     const runButton = ref(null);
+    const fileInput = ref(null);
+    let boxTrigger = null;
+    let setTrigger = null;
     const workflowSteps = [
       { number: 1, label: "Upload" },
       { number: 2, label: "Options" },
@@ -135,6 +138,7 @@ const app = createApp({
 
     function onFileChange(event) {
       file.value = event.target.files?.[0] || null;
+      if (event.target) event.target.value = "";
     }
 
     function onFileDragOver(event) {
@@ -151,6 +155,14 @@ const app = createApp({
       event.preventDefault();
       isFileDragOver.value = false;
       file.value = event.dataTransfer?.files?.[0] || null;
+      if (fileInput.value) fileInput.value.value = "";
+    }
+
+    async function clearFile() {
+      file.value = null;
+      if (fileInput.value) fileInput.value.value = "";
+      await nextTick();
+      fileInput.value?.focus();
     }
 
     // ── Segment hover handlers ────────────────────────────────────────────────
@@ -193,16 +205,24 @@ const app = createApp({
       );
     }
 
-    watch(selectedBoxIndex, async (value) => {
-      if (value === null) return;
+    watch(selectedBoxIndex, async (value, previous) => {
       await nextTick();
-      boxModalEl.value?.focus();
+      if (value !== null) {
+        boxTrigger = document.activeElement;
+        boxModalEl.value?.focus();
+      } else if (previous !== null && boxTrigger?.isConnected) {
+        boxTrigger.focus();
+      }
     });
 
-    watch(selectedSetInfo, async (value) => {
-      if (!value) return;
+    watch(selectedSetInfo, async (value, previous) => {
       await nextTick();
-      setModalEl.value?.focus();
+      if (value) {
+        setTrigger = document.activeElement;
+        setModalEl.value?.focus();
+      } else if (previous && setTrigger?.isConnected) {
+        setTrigger.focus();
+      }
     });
 
     // ── Run pipeline ──────────────────────────────────────────────────────────
@@ -355,6 +375,8 @@ const app = createApp({
       onFileDragOver,
       onFileDragLeave,
       onFileDrop,
+      clearFile,
+      fileInput,
       ...settings,
       onSegmentEnter,
       onSegmentMove,
@@ -470,19 +492,21 @@ const app = createApp({
                 @drop="onFileDrop"
               >
                 <span class="upload-mark" aria-hidden="true">{{ file ? '✓' : '+' }}</span>
-                <span class="upload-copy">
+                <span class="upload-copy" aria-live="polite" aria-atomic="true">
                   <span class="upload-title">{{ file ? file.name : 'Drop your CSV inventory here' }}</span>
                   <span class="upload-hint">{{ file ? 'Ready to build your packing plan' : 'or choose a file from your computer' }}</span>
                 </span>
               </label>
               <input
                 id="csv-upload"
+                ref="fileInput"
                 class="cds--file-input"
                 type="file"
                 accept=".csv,text/csv"
                 @change="onFileChange"
               />
             </div>
+            <button v-if="file" type="button" class="cds--btn cds--btn--ghost upload-clear" @click="clearFile">Remove file</button>
           </div>
         </div>
 
