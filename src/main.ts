@@ -5,13 +5,7 @@
 // the imported modules and exposes the resulting state/methods to the template.
 // @ts-nocheck
 import { createApp, ref, computed, watch, nextTick } from "vue";
-import CarbonVueModule from "@carbon/vue";
 import Papa from "papaparse";
-
-// @carbon/vue's UMD bundle isn't detected as an ES module, so bundlers wrap its
-// whole CommonJS exports object (named components + the real plugin) as .default;
-// unwrap it here so app.use() receives the actual { install } plugin object.
-const CarbonVue = CarbonVueModule?.install ? CarbonVueModule : CarbonVueModule.default;
 import "./ui/styles.scss";
 import { resetRunOutputRefs, applyRunFailure } from "./ui/run-state.ts";
 import { loadScryfallSets, fetchScryfallDataTimestamp, resolveCardsByIdentifier, applyResolutionToInventoryRows, buildScryfallCardUrl } from "./services/scryfall.ts";
@@ -31,6 +25,7 @@ import SettingDropdown from "./ui/settings/SettingDropdown.vue";
 createApp({
   components: { SettingCheckbox, SettingText, SettingInteger, SettingDropdown },
   setup() {
+    const currentStep = ref(1);
     const file = ref(null);
     const loading = ref(false);
     const error = ref("");
@@ -74,17 +69,29 @@ createApp({
 
     // Total number of packed boxes — displayed in the results summary.
     const boxCount = computed(() => boxes.value.length);
+    const hasCurrentPlan = computed(() => {
+      if (!activeFile.value || fileFingerprint(file.value) !== fileFingerprint(activeFile.value)) return false;
+      return SETTINGS.every((setting) => settingRefs[setting.id] === activeSettings.value[setting.id]);
+    });
     // True when all preconditions for running are met: a file is selected,
     // the box capacity is valid, and the current file+settings differ from
     // what already produced the displayed output.
     const canRun = computed(() => {
       const capacity = Number(settingRefs["box-capacity"]);
       if (!file.value || !Number.isFinite(capacity) || capacity < s_by_id["box-capacity"].min) return false;
-      if (!boxes.value.length) return true;
-      const fileChanged = fileFingerprint(file.value) !== fileFingerprint(activeFile.value);
-      const settingsChanged = SETTINGS.some((s) => settingRefs[s.id] !== activeSettings.value[s.id]);
-      return fileChanged || settingsChanged;
+      return !hasCurrentPlan.value;
     });
+
+    function canNavigateToStep(step) {
+      if (step === 1) return true;
+      if (!file.value) return false;
+      if (step === 2) return true;
+      return step === 3 && hasCurrentPlan.value;
+    }
+
+    function navigateToStep(step) {
+      if (!loading.value && canNavigateToStep(step)) currentStep.value = step;
+    }
 
     // ── File input handlers ───────────────────────────────────────────────────
 
@@ -257,6 +264,7 @@ createApp({
             : "";
           resolutionSummary.value = `Resolved ${resolvedCount} review cards by Scryfall ID (${firstCount} -> ${parsed.missingEditionTotal}).${unresolvedPart}`;
         }
+        currentStep.value = 3;
       } catch (e) {
         applyRunFailure(
           {
@@ -277,6 +285,7 @@ createApp({
     }
 
     return {
+      currentStep,
       activeFile,
       file,
       loading,
@@ -288,6 +297,7 @@ createApp({
       resolutionSummary,
       totalCards,
       boxCount,
+      hasCurrentPlan,
       canRun,
       onFileChange,
       onFileDragOver,
@@ -305,6 +315,8 @@ createApp({
       openExternalLink,
       selectedBoxIndex,
       selectedSetInfo,
+      canNavigateToStep,
+      navigateToStep,
       reviewOpen,
       boxModalEl,
       setModalEl,
@@ -324,26 +336,93 @@ createApp({
   },
   template: `
     <main class="app-shell cds--content">
-      <section class="cds--tile top-box">
-        <div class="title-wrap">
-          <h1 class="cds--productive-heading-05">MTG Collector</h1>
-          <p class="cds--body-long-01">No backend. CSV + Scryfall in the browser.</p>
+      <header class="app-header">
+        <div class="brand-lockup">
+          <div class="brand-mark" aria-hidden="true">MTG</div>
+          <div>
+            <div class="brand-name">MTG Collector</div>
+            <div class="brand-caption cds--label">COLLECTION WORKSPACE</div>
+          </div>
+        </div>
+        <div class="privacy-chip cds--tag cds--tag--green">
+          <span class="privacy-dot" aria-hidden="true"></span>
+          Your collection stays local
+        </div>
+      </header>
+
+      <section class="hero-intro">
+        <div>
+          <p class="eyebrow cds--label">THE BOX PLANNER</p>
+          <h1 class="hero-title">Give every set<br /><span>a place.</span></h1>
+          <p class="hero-description cds--body-long-01">
+            Turn your inventory into a thoughtful, set-by-set storage plan.
+          </p>
+        </div>
+        <nav class="workflow-steps" aria-label="Packing steps">
+          <button
+            type="button"
+            class="workflow-step"
+            :class="{ 'workflow-step--active': currentStep === 1, 'workflow-step--complete': currentStep > 1 }"
+            :aria-current="currentStep === 1 ? 'step' : undefined"
+            :disabled="loading || !canNavigateToStep(1)"
+            @click="navigateToStep(1)"
+          >
+            <span class="workflow-step-number">01</span>
+            <span>Upload</span>
+          </button>
+          <span class="workflow-connector" aria-hidden="true"></span>
+          <button
+            type="button"
+            class="workflow-step"
+            :class="{ 'workflow-step--active': currentStep === 2, 'workflow-step--complete': currentStep > 2 }"
+            :aria-current="currentStep === 2 ? 'step' : undefined"
+            :disabled="loading || !canNavigateToStep(2)"
+            @click="navigateToStep(2)"
+          >
+            <span class="workflow-step-number">02</span>
+            <span>Options</span>
+          </button>
+          <span class="workflow-connector" aria-hidden="true"></span>
+          <button
+            type="button"
+            class="workflow-step"
+            :class="{ 'workflow-step--active': currentStep === 3 }"
+            :aria-current="currentStep === 3 ? 'step' : undefined"
+            :disabled="loading || !canNavigateToStep(3)"
+            @click="navigateToStep(3)"
+          >
+            <span class="workflow-step-number">03</span>
+            <span>Output</span>
+          </button>
+        </nav>
+      </section>
+
+      <section v-if="currentStep === 1" class="workbench cds--tile top-box" aria-labelledby="inventory-heading">
+        <div class="section-heading">
+          <span class="section-index">01</span>
+          <div>
+            <h2 id="inventory-heading" class="cds--productive-heading-03">Upload your inventory</h2>
+            <p class="section-description cds--body-compact-01">Upload a CSV export to map your collection into storage boxes.</p>
+          </div>
         </div>
 
         <div class="controls">
           <div class="cds--file controls-upload">
             <div class="cds--file-container cds--file-container--drop">
               <label
-                class="cds--file__drop-container"
-                :class="{ 'cds--file__drop-container--drag-over': isFileDragOver }"
+                class="cds--file__drop-container upload-dropzone"
+                :class="{ 'cds--file__drop-container--drag-over': isFileDragOver, 'upload-dropzone--selected': file }"
                 for="csv-upload"
                 @dragover="onFileDragOver"
                 @dragenter="onFileDragOver"
                 @dragleave="onFileDragLeave"
                 @drop="onFileDrop"
               >
-                <p class="cds--file--label">Drag and drop inventory CSV here or click to upload</p>
-                <span class="cds--file-filename">{{ file ? file.name : 'No file selected' }}</span>
+                <span class="upload-mark" aria-hidden="true">{{ file ? '✓' : '+' }}</span>
+                <span class="upload-copy">
+                  <span class="upload-title">{{ file ? file.name : 'Drop your CSV inventory here' }}</span>
+                  <span class="upload-hint">{{ file ? 'Ready to build your packing plan' : 'or choose a file from your computer' }}</span>
+                </span>
               </label>
               <input
                 id="csv-upload"
@@ -356,69 +435,64 @@ createApp({
           </div>
         </div>
 
-        <ul class="cds--accordion settings-accordion">
-          <li class="cds--accordion__item" :class="{ 'cds--accordion__item--active': settingsOpen }">
-            <button type="button" class="cds--accordion__heading" :aria-expanded="String(settingsOpen)" @click="settingsOpen = !settingsOpen">
-              <svg class="cds--accordion__arrow" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M6 3 5.3 3.7 9.6 8l-4.3 4.3.7.7L11 8z" />
-              </svg>
-              <p class="cds--accordion__title">Advanced settings (optional)</p>
-            </button>
-            <div class="cds--accordion__wrapper">
-              <div class="cds--accordion__content">
-                <div class="settings-grid" @click="focusSettingInput($event)">
-                  <template v-for="setting in SETTINGS" :key="setting.id">
-                    <SettingCheckbox
-                      v-if="setting instanceof CheckboxSetting"
-                      :setting="setting"
-                      v-model="settingRefs[setting.id]"
-                      :is-tooltip-open="openSettingsTooltip === setting.id"
-                      @show-tooltip="showSettingsTooltip"
-                      @hide-tooltip="hideSettingsTooltip"
-                      @move-tooltip="updateSettingsTooltipPosition"
-                    />
+        <div class="controls-secondary">
+          <span class="run-caption cds--helper-text-01">CSV files are processed in your browser.</span>
+          <button
+            class="cds--btn cds--btn--primary controls-run"
+            :disabled="loading || !file"
+            @click="navigateToStep(2)"
+          >
+            Continue to options
+            <span class="button-arrow" aria-hidden="true">→</span>
+          </button>
+        </div>
+      </section>
 
-                    <SettingText
-                      v-else-if="setting instanceof TextSetting"
-                      :setting="setting"
-                      v-model="settingRefs[setting.id]"
-                      :is-tooltip-open="openSettingsTooltip === setting.id"
-                      @show-tooltip="showSettingsTooltip"
-                      @hide-tooltip="hideSettingsTooltip"
-                      @move-tooltip="updateSettingsTooltipPosition"
-                    />
+      <section v-else-if="currentStep === 2" class="workbench cds--tile top-box" aria-labelledby="options-heading">
+        <div class="section-heading">
+          <span class="section-index">02</span>
+          <div>
+            <h2 id="options-heading" class="cds--productive-heading-03">Set your packing options</h2>
+            <p class="section-description cds--body-compact-01">Choose how your cards should be grouped and packed.</p>
+          </div>
+        </div>
 
-                    <SettingInteger
-                      v-else-if="setting instanceof IntegerSetting"
-                      :setting="setting"
-                      v-model="settingRefs[setting.id]"
-                      :is-tooltip-open="openSettingsTooltip === setting.id"
-                      @show-tooltip="showSettingsTooltip"
-                      @hide-tooltip="hideSettingsTooltip"
-                      @move-tooltip="updateSettingsTooltipPosition"
-                      @adjust="adjustBoxCapacity"
-                      @normalize="normalizeSettingValue"
-                    />
+        <div class="settings-grid">
+          <template v-for="setting in SETTINGS" :key="setting.id">
+            <SettingCheckbox
+              v-if="setting instanceof CheckboxSetting"
+              :setting="setting"
+              v-model="settingRefs[setting.id]"
+            />
 
-                    <SettingDropdown
-                      v-else-if="setting instanceof DropdownSetting"
-                      :setting="setting"
-                      v-model="settingRefs[setting.id]"
-                      :is-tooltip-open="openSettingsTooltip === setting.id"
-                      @show-tooltip="showSettingsTooltip"
-                      @hide-tooltip="hideSettingsTooltip"
-                      @move-tooltip="updateSettingsTooltipPosition"
-                    />
-                  </template>
-                </div>
-              </div>
-            </div>
-          </li>
-        </ul>
+            <SettingText
+              v-else-if="setting instanceof TextSetting"
+              :setting="setting"
+              v-model="settingRefs[setting.id]"
+            />
+
+            <SettingInteger
+              v-else-if="setting instanceof IntegerSetting"
+              :setting="setting"
+              v-model="settingRefs[setting.id]"
+              @normalize="normalizeSettingValue"
+            />
+
+            <SettingDropdown
+              v-else-if="setting instanceof DropdownSetting"
+              :setting="setting"
+              v-model="settingRefs[setting.id]"
+            />
+          </template>
+        </div>
 
         <div class="controls-secondary">
+          <span class="run-caption cds--helper-text-01">
+            {{ hasCurrentPlan ? 'Your packing plan is up to date.' : 'Review settings, then build your packing plan.' }}
+          </span>
           <button class="cds--btn cds--btn--primary controls-run" @click="run" :disabled="loading || !canRun">
-            {{ loading ? 'Processing...' : 'Run Packing' }}
+            {{ loading ? 'Building plan...' : hasCurrentPlan ? 'Plan is up to date' : 'Build packing plan' }}
+            <span class="button-arrow" aria-hidden="true">→</span>
           </button>
         </div>
 
@@ -430,14 +504,112 @@ createApp({
         </div>
       </section>
 
-      <section v-if="missingEditionList.length" class="cds--tile section-gap">
+      <section v-if="currentStep === 3" class="results-section section-gap" aria-labelledby="results-heading">
+        <div class="results-heading">
+          <div class="section-heading">
+            <span class="section-index section-index--results">03</span>
+            <div>
+              <p class="eyebrow cds--label">YOUR COLLECTION, ORGANIZED</p>
+              <h2 id="results-heading" class="cds--productive-heading-04">Your packing plan</h2>
+              <p class="section-description cds--body-compact-01">A set-by-set view of how your collection fits into storage.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="metrics">
+          <article class="metric-card cds--tile">
+            <span class="metric-kicker cds--label">TOTAL INVENTORY</span>
+            <strong class="metric-value cds--productive-heading-03">{{ totalCards.toLocaleString() }}</strong>
+            <span class="metric-footnote cds--helper-text-01">cards placed</span>
+          </article>
+          <article class="metric-card cds--tile">
+            <span class="metric-kicker cds--label">STORAGE PLAN</span>
+            <strong class="metric-value cds--productive-heading-03">{{ boxCount }}</strong>
+            <span class="metric-footnote cds--helper-text-01">{{ boxCount === 1 ? 'box planned' : 'boxes planned' }}</span>
+          </article>
+          <article class="metric-card metric-card--accent cds--tile">
+            <span class="metric-kicker cds--label">BOX CAPACITY</span>
+            <strong class="metric-value cds--productive-heading-03">{{ Number(activeSettings["box-capacity"]).toLocaleString() }}</strong>
+            <span class="metric-footnote cds--helper-text-01">cards per box</span>
+          </article>
+        </div>
+
+        <div v-if="!boxes.length" class="results-empty cds--tile">
+          <p class="cds--body-long-01">No boxes were created from this inventory. Go back to review the file or adjust your options.</p>
+        </div>
+
+        <template v-else>
+          <div class="box-list-heading">
+            <h3 class="cds--productive-heading-02">Box breakdown</h3>
+            <span class="cds--helper-text-01">{{ boxCount }} {{ boxCount === 1 ? 'box' : 'boxes' }}</span>
+          </div>
+
+          <section v-for="(box, i) in boxes" :key="i" class="box-card cds--tile">
+            <div class="box-top">
+              <div class="box-index cds--heading-compact-01">{{ String(i + 1).padStart(2, '0') }}</div>
+              <button type="button" class="box-label-link cds--link cds--productive-heading-03" @click="selectedBoxIndex = i">{{ box.label }}</button>
+              <div class="box-total cds--body-compact-01"><strong>{{ box.totalCount.toLocaleString() }}</strong><span> / {{ activeSettings["box-capacity"].toLocaleString() }} cards</span></div>
+            </div>
+
+            <div class="track" role="group" :aria-label="box.label + ': ' + box.totalCount + ' cards across ' + box.sets.length + ' sets'">
+              <div
+                v-for="(s, idx) in box.sets"
+                :key="idx + s.code"
+                :class="['segment', { 'segment-active': isHoveredSegment(i, idx) }]"
+                tabindex="0"
+                :aria-label="(s.name || formatSetCode(s.code)) + ', ' + s.count + ' cards'"
+                :style="{ width: Math.max(0.2, (s.count / Math.max(activeSettings['box-capacity'], box.totalCount)) * 100) + '%', background: colorForIndex(box.colorOffset + idx) }"
+                @mouseenter="onSegmentEnter(i, idx, s, $event)"
+                @mousemove="onSegmentMove($event)"
+                @mouseleave="onSegmentLeave(i, idx)"
+                @focus="onSegmentEnter(i, idx, s, $event)"
+                @blur="onSegmentLeave(i, idx)"
+                @click="selectedSetInfo = s"
+                @keydown.enter.prevent="selectedSetInfo = s"
+                @keydown.space.prevent="selectedSetInfo = s"
+              ></div>
+            </div>
+
+            <div class="codes cds--code-snippet" v-if="!isForeignBoxLabel(box.label)">
+              <template v-for="(s, idx) in box.sets" :key="idx + '-code-' + s.code">
+                <button
+                  type="button"
+                  class="code-link cds--link"
+                  :class="{ 'active-code-link': isHoveredSegment(i, idx) }"
+                  :style="{ '--set-code-color': colorForIndex(box.colorOffset + idx) }"
+                  @mouseenter="onSegmentEnter(i, idx, s, $event)"
+                  @mousemove="onSegmentMove($event)"
+                  @mouseleave="onSegmentLeave(i, idx)"
+                  @focus="onSegmentEnter(i, idx, s, $event)"
+                  @blur="onSegmentLeave(i, idx)"
+                  @click="selectedSetInfo = s"
+                  @keydown.enter.prevent="selectedSetInfo = s"
+                  @keydown.space.prevent="selectedSetInfo = s"
+                >
+                  {{ formatSetCode(s.code) }}
+                </button><span v-if="idx < box.sets.length - 1">, </span>
+              </template>
+            </div>
+          </section>
+        </template>
+      </section>
+
+      <section v-if="currentStep === 3 && missingEditionList.length" class="review-panel cds--tile section-gap">
+        <div class="section-heading review-heading">
+          <span class="section-index section-index--review">!</span>
+          <div>
+            <p class="eyebrow cds--label">A FEW THINGS NEED A LOOK</p>
+            <h2 class="cds--productive-heading-03">Review unmatched cards</h2>
+            <p class="section-description cds--body-compact-01">{{ missingEditionTotal }} {{ missingEditionTotal === 1 ? 'card needs' : 'cards need' }} an edition check.</p>
+          </div>
+        </div>
         <ul class="cds--accordion cds--accordion--start">
           <li class="cds--accordion__item" :class="{ 'cds--accordion__item--active': reviewOpen }">
             <button type="button" class="cds--accordion__heading" :aria-expanded="String(reviewOpen)" @click="reviewOpen = !reviewOpen">
               <svg class="cds--accordion__arrow" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
                 <path d="M6 3 5.3 3.7 9.6 8l-4.3 4.3.7.7L11 8z" />
               </svg>
-              <p class="cds--accordion__title">Needs Review List ({{ missingEditionTotal }})</p>
+              <p class="cds--accordion__title">View review list</p>
             </button>
             <div class="cds--accordion__wrapper">
               <div class="cds--accordion__content">
@@ -479,75 +651,9 @@ createApp({
         </ul>
       </section>
 
-      <section v-if="boxes.length" class="cds--tile section-gap">
-        <div class="metrics">
-          <div class="cds--tile">
-            <div class="metric-title cds--label">Cards in boxes</div>
-            <div class="metric-value cds--productive-heading-03">{{ totalCards }}</div>
-          </div>
-        </div>
-      </section>
-
-      <section v-for="(box, i) in boxes" :key="i" class="box-card cds--tile">
-        <div class="box-top">
-          <div class="box-index cds--heading-compact-01">{{ i + 1 }}</div>
-          <button type="button" class="box-label-link cds--link cds--productive-heading-03" @click="selectedBoxIndex = i">{{ box.label }}</button>
-          <div class="box-total cds--body-compact-01">{{ box.totalCount }} / {{ activeSettings["box-capacity"] }}</div>
-        </div>
-
-        <div class="track">
-          <div
-            v-for="(s, idx) in box.sets"
-            :key="idx + s.code"
-            :class="['segment', { 'segment-active': isHoveredSegment(i, idx) }]"
-            tabindex="0"
-            :style="{ width: Math.max(0.2, (s.count / Math.max(activeSettings['box-capacity'], box.totalCount)) * 100) + '%', background: colorForIndex(box.colorOffset + idx) }"
-            @mouseenter="onSegmentEnter(i, idx, s, $event)"
-            @mousemove="onSegmentMove($event)"
-            @mouseleave="onSegmentLeave(i, idx)"
-            @focus="onSegmentEnter(i, idx, s, $event)"
-            @blur="onSegmentLeave(i, idx)"
-            @click="selectedSetInfo = s"
-            @keydown.enter.prevent="selectedSetInfo = s"
-            @keydown.space.prevent="selectedSetInfo = s"
-          ></div>
-        </div>
-
-        <div class="codes cds--code-snippet" v-if="!isForeignBoxLabel(box.label)">
-          <template v-for="(s, idx) in box.sets" :key="idx + '-code-' + s.code">
-            <button
-              type="button"
-              class="code-link cds--link"
-              :class="{ 'active-code-link': isHoveredSegment(i, idx) }"
-              :style="{ '--set-code-color': colorForIndex(box.colorOffset + idx) }"
-              @mouseenter="onSegmentEnter(i, idx, s, $event)"
-              @mousemove="onSegmentMove($event)"
-              @mouseleave="onSegmentLeave(i, idx)"
-              @focus="onSegmentEnter(i, idx, s, $event)"
-              @blur="onSegmentLeave(i, idx)"
-              @click="selectedSetInfo = s"
-              @keydown.enter.prevent="selectedSetInfo = s"
-              @keydown.space.prevent="selectedSetInfo = s"
-            >
-              {{ formatSetCode(s.code) }}
-            </button><span v-if="idx < box.sets.length - 1">, </span>
-          </template>
-        </div>
-      </section>
-
       <div class="app-footer-note cds--helper-text-01">
         <span>Powered by GitroHub</span>
         <template v-if="dataTimestamp"><br><span>Data last updated {{ dataTimestamp }}</span></template>
-      </div>
-
-      <div
-        v-if="openSettingsTooltip"
-        id="settings-tooltip"
-        class="settings-tooltip segment-tooltip-floating cds--tile cds--layer-three cds--body-compact-01"
-        :style="{ left: settingsTooltipPosition.x + 'px', top: settingsTooltipPosition.y + 'px' }"
-        role="tooltip"
-      >
-        {{ activeTooltipText }}
       </div>
 
       <div
@@ -710,4 +816,4 @@ createApp({
       </div>
     </main>
   `,
-}).use(CarbonVue).mount("#app");
+}).mount("#app");
