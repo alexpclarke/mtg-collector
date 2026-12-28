@@ -21,7 +21,7 @@
     "@carbon/styles": "1.122.0",
     "@carbon/web-components": "2.70.0",
     "papaparse": "5.7.0",
-    "vue": "3.5.43"
+    "vue": "3.5.48"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
