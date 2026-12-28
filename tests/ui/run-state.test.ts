@@ -156,6 +156,22 @@ test("given an older upload match when another file is selected then its complet
   assert.deepEqual(states, [{ status: "loading" }, { status: "loading" }, { status: "ready", result: "new" }]);
 });
 
+test("given a ready upload when a new file is selected then the previous result is cleared before the new match completes", async () => {
+  const states: UploadMatchingState<string>[] = [];
+  let resolveNew: (_value: string) => void = () => {};
+  const upload = createUploadMatching<string, string>((input) => input === "old"
+    ? Promise.resolve(input)
+    : new Promise((resolve) => { resolveNew = resolve; }), (state) => states.push(state));
+
+  await upload.select("old");
+  const pending = upload.select("new");
+  assert.deepEqual(states[states.length - 1], { status: "loading" });
+  resolveNew("new");
+  await pending;
+
+  assert.deepEqual(states, [{ status: "loading" }, { status: "ready", result: "old" }, { status: "loading" }, { status: "ready", result: "new" }]);
+});
+
 test("given removal during a pending match when it fails then the idle state is preserved and retry has no input", async () => {
   const states: UploadMatchingState<string>[] = [];
   let rejectOld: (_error: Error) => void = () => {};

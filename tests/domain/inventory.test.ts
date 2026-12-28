@@ -40,6 +40,24 @@ test("given matched and unmatched CSV rows when matching then quantities and car
   assert.equal(result.resolutionSummary, "Resolved 0 review cards by Scryfall ID (4 -> 4).");
 });
 
+test("given zero or invalid tradelist quantities when matching then only positive tradelist quantities contribute to totals", async () => {
+  const csv = [
+    `Count,${header}`,
+    "99,Included,Limited Edition Alpha,lea,2,161,English,",
+    "99,Zero,Limited Edition Alpha,lea,0,162,English,",
+    "99,Negative,Limited Edition Alpha,lea,-1,163,English,",
+    "99,Invalid,Limited Edition Alpha,lea,invalid,164,English,",
+    "99,Blank,Limited Edition Alpha,lea,,165,English,",
+    "99,Unmatched,Unknown,,3,9,English,",
+  ].join("\n");
+
+  const matching = await matchInventory(csv, {}, services());
+
+  assert.equal(matching.matchedCount, 2);
+  assert.equal(matching.unmatchedCount, 3);
+  assert.deepEqual(matching.matchedCards.map((card) => card.name), ["Included"]);
+});
+
 test("given mixed matched and unmatched rows when packing then only matched quantities enter boxes", async () => {
   const csv = [
     header,
