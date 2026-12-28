@@ -289,7 +289,7 @@ export function parseRows(rows, mappings, separateForeignLanguage = true, native
   [...foreign.values()]
     .sort((a, b) => a.language.localeCompare(b.language) || a.code.localeCompare(b.code))
     .forEach((s) => {
-      s.codes = [...new Set(s.codes)].sort((a, b) => a.localeCompare(b));
+      s.codes = [...new Set<string>(s.codes)].sort((a, b) => a.localeCompare(b));
       finalizeCardList(s);
       packable.push(s);
     });
@@ -536,7 +536,7 @@ export function isForeignBoxLabel(label) {
 // Formats a foreign set’s set codes as a compact display string grouped by
 // language, e.g. "FR: LEB, LEA  |  JP: PJJT". Used in the Foreign box
 // segment tooltip and set detail modal.
-export function formatForeignCodes(sets) {
+export function formatForeignCodes(sets: { language?: string; codes?: string[]; code?: string }[]) {
   return Object.entries(
     sets.reduce((acc, s) => {
       const lang = s.language || "Unknown";

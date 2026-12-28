@@ -165,16 +165,16 @@ const app = createApp({
       stepHeading.value?.focus();
     }
 
-    async function navigateToStep(step, moveFocus = true) {
+    async function navigateToStep(step) {
       if (loading.value || !canNavigateToStep(step)) return;
       if (currentStep.value !== step) {
         currentStep.value = step;
-        if (moveFocus) await focusStepHeading();
+        await focusStepHeading();
       }
     }
 
     function onStepChange(event) {
-      navigateToStep(event.detail.index + 1, false);
+      navigateToStep(event.detail.index + 1);
     }
 
     // ── File input handlers ───────────────────────────────────────────────────

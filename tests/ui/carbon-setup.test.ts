@@ -73,6 +73,8 @@ test("given workflow transitions when rendered then Carbon steps and headings pr
 
   assert.match(template, /<cds-progress-indicator[\s\S]*:onChange\.prop="onStepChange"/);
   assert.match(template, /<cds-progress-step[\s\S]*:state\.attr="stepState\(step\.number\)"/);
+  assert.match(template, /async function navigateToStep\(step\) \{[\s\S]*?currentStep\.value = step;\s*await focusStepHeading\(\);/);
+  assert.match(template, /function onStepChange\(event\) \{\s*navigateToStep\(event\.detail\.index \+ 1\);/);
   assert.equal((template.match(/ref="stepHeading" tabindex="-1"/g) ?? []).length, 3);
   assert.match(template, /role="status" aria-live="polite" aria-atomic="true"/);
   assert.match(template, /<cds-inline-notification[\s\S]*kind="error"[\s\S]*role="alert"/);

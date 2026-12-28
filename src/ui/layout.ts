@@ -5,7 +5,7 @@
 // Computes pixel coordinates for a floating tooltip so it stays within the
 // viewport. Accepts optional width/height/offset hints to fine-tune placement.
 // Works from either a mouse event position or a bounding rect centre.
-export function getTooltipPosition(clientX, clientY, options = {}) {
+export function getTooltipPosition(clientX: number, clientY: number, options: { offset?: number; width?: number; minWidth?: number; height?: number } = {}) {
   const offset = options.offset ?? 16;
   const margin = 8;
   const viewportWidth = window.innerWidth || 1024;
