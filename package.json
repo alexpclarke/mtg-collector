@@ -20,13 +20,13 @@
   "dependencies": {
     "@carbon/styles": "1.122.0",
     "@carbon/web-components": "2.70.0",
-    "papaparse": "5.7.0",
+    "papaparse": "5.7.2",
     "vue": "3.5.43"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.4",
-    "@types/papaparse": "5.5.2",
+    "@types/papaparse": "5.5.3",
     "@typescript-eslint/parser": "^8.71.1",
     "@vitejs/plugin-vue": "6.0.9",
     "eslint": "^10.12.0",
