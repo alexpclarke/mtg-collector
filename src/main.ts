@@ -41,6 +41,7 @@ const app = createApp({
     const statusMessage = ref("");
     const isFileDragOver = ref(false);
     const boxes = ref([]);
+    const activePlanHasOnlyUnmatched = ref(false);
     const hoveredSegment = ref(null);
     const hoverPosition = ref({ x: 0, y: 0 });
     const segmentTooltip = createSegmentTooltipVisibility(() => { hoveredSegment.value = null; });
@@ -365,8 +366,11 @@ const app = createApp({
         selectedBoxIndex.value = null;
         activeFile.value = file.value;
         activeSettings.value = { ...settingRefs };
+        activePlanHasOnlyUnmatched.value = parsed.matchedCount === 0 && parsed.unmatchedCount > 0;
         currentStep.value = 3;
-        statusMessage.value = "Packing plan ready.";
+        statusMessage.value = activePlanHasOnlyUnmatched.value
+          ? "Packing plan ready. All cards were unmatched; no boxes were created."
+          : "Packing plan ready.";
         await focusStepHeading();
       } catch (e) {
         statusMessage.value = "";
@@ -403,6 +407,7 @@ const app = createApp({
       statusMessage,
       isFileDragOver,
       boxes,
+      activePlanHasOnlyUnmatched,
       boxCount,
       hasPlan,
       hasCurrentPlan,
@@ -731,7 +736,11 @@ const app = createApp({
         </div>
 
         <div v-if="!boxes.length" class="results-empty cds--tile">
-          <p class="cds--type-body-long-01">No boxes were created from this inventory. Go back to review the file or adjust your options.</p>
+          <template v-if="activePlanHasOnlyUnmatched">
+            <p class="cds--type-body-long-01">All cards in this inventory were unmatched and excluded from boxes. No boxes were created.</p>
+            <button v-if="hasCurrentPlan" type="button" class="cds--btn cds--btn--ghost" @click="navigateToStep(1)">Review unmatched cards on Upload</button>
+          </template>
+          <p v-else class="cds--type-body-long-01">No boxes were created from this inventory. Go back to review the file or adjust your options.</p>
         </div>
 
         <template v-else>

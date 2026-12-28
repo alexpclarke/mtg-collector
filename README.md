@@ -122,7 +122,7 @@ npm run sync:data
 3. Continue to Options and set box capacity.
 4. Click Build packing plan. Unmatched cards are excluded from boxes.
 
-The step navigation lets you return to Upload or Options. After a successful run, Output remains available if you change the file or settings; it shows the previous plan until you rebuild it. A failed rebuild preserves that previous plan.
+The step navigation lets you return to Upload or Options. After a successful run, Output remains available if you change the file or settings; it shows the previous plan until you rebuild it. A failed rebuild preserves that previous plan. If every card is unmatched, Output confirms that no boxes were created and links back to Upload for the current file.
 
 The app will:
 

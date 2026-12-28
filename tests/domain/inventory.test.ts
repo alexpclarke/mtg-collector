@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { groupInventory, groupMatchedInventory, matchInventory, readInventoryCsv } from "../../src/domain/inventory.ts";
 import type { InventoryMatchingServices, ScryfallSet } from "../../src/domain/inventory.ts";
-import { parseRows } from "../../src/domain/parsing.ts";
+import { packSetsIntoBoxes, parseRows } from "../../src/domain/parsing.ts";
 import { applyResolutionToInventoryRows } from "../../src/services/scryfall.ts";
 
 const sets: ScryfallSet[] = [
@@ -38,6 +38,34 @@ test("given matched and unmatched CSV rows when matching then quantities and car
   assert.deepEqual(result.packable.map((set) => [set.code, set.count]), [["lea", 3]]);
   assert.equal(result.mappings.yearByCode["lea"], 1993);
   assert.equal(result.resolutionSummary, "Resolved 0 review cards by Scryfall ID (4 -> 4).");
+});
+
+test("given mixed matched and unmatched rows when packing then only matched quantities enter boxes", async () => {
+  const csv = [
+    header,
+    "Lightning Bolt,Limited Edition Alpha,lea,2,161,English,",
+    "Unknown,Unknown,,3,9,English,",
+  ].join("\n");
+  const matching = await matchInventory(csv, {}, services());
+
+  const boxes = packSetsIntoBoxes(matching.packable, 1100, { mappings: matching.mappings });
+
+  assert.equal(matching.unmatchedCount, 3);
+  assert.deepEqual(boxes.map((box) => [box.totalCount, box.sets.flatMap((set) => set.cards.map((card) => card.name))]), [[2, ["Lightning Bolt"]]]);
+});
+
+test("given only unmatched rows when packing then no boxes are created and the unmatched quantity remains available", async () => {
+  const csv = [
+    header,
+    "Unknown,Unknown,,3,9,English,",
+  ].join("\n");
+  const matching = await matchInventory(csv, {}, services());
+
+  const boxes = packSetsIntoBoxes(matching.packable, 1100, { mappings: matching.mappings });
+
+  assert.equal(matching.matchedCount, 0);
+  assert.equal(matching.unmatchedCount, 3);
+  assert.deepEqual(boxes, []);
 });
 
 test("given a resolved identifier and a failed identifier when matching then only the resolved card is matched and the summary is retained", async () => {

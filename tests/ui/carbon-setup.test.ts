@@ -177,6 +177,15 @@ test("given Output when rendered then summary tiles are removed while the box br
   assert.match(css, /\.codes \{[\s\S]*?padding: 0\.75rem;/);
 });
 
+test("given an all-unmatched plan when rendered then Output explains the empty result and links to the current Upload review", () => {
+  const template = readFileSync("src/main.ts", "utf8");
+
+  assert.match(template, /activePlanHasOnlyUnmatched\.value = parsed\.matchedCount === 0 && parsed\.unmatchedCount > 0/);
+  assert.match(template, /v-if="activePlanHasOnlyUnmatched"[\s\S]*?All cards in this inventory were unmatched and excluded from boxes/);
+  assert.match(template, /v-if="hasCurrentPlan"[\s\S]*?@click="navigateToStep\(1\)">Review unmatched cards on Upload/);
+  assert.match(template, /v-else class="cds--type-body-long-01">No boxes were created from this inventory/);
+});
+
 test("given Upload review rows when rendered then the table is open by default, scrolls inside a labeled region, and linked names are native anchors", () => {
   const template = readFileSync("src/main.ts", "utf8");
 
