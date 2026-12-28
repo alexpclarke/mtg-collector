@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resetRunOutputRefs, applyRunFailure, canNavigateWorkflowStep, workflowStepState, toRunErrorMessage, createInventoryMatchCache } from "../../src/ui/run-state.ts";
+import { resetRunOutputRefs, applyRunFailure, canNavigateWorkflowStep, workflowStepState, toRunErrorMessage, createInventoryMatchCache, createUploadMatching } from "../../src/ui/run-state.ts";
+import type { UploadMatchingState } from "../../src/ui/run-state.ts";
 
 function ref(value) {
   return { value };
@@ -125,4 +126,59 @@ test("given a clear while matching when an older request settles then it cannot 
   resolveOld(1);
   assert.equal(await old, 1);
   assert.equal(await cache.get("new", true, async () => 99), 2);
+});
+
+test("given a selected file when upload matching starts then loading and ready states are published", async () => {
+  const states: UploadMatchingState<number>[] = [];
+  const upload = createUploadMatching<string, number>(async (input) => input.length, (state) => states.push(state));
+
+  await upload.select("inventory");
+
+  assert.deepEqual(states, [{ status: "loading" }, { status: "ready", result: 9 }]);
+});
+
+test("given failed upload matching when retrying then the same input is matched again", async () => {
+  const states: UploadMatchingState<number>[] = [];
+  let attempts = 0;
+  const upload = createUploadMatching<string, number>(async (input) => {
+    attempts++;
+    if (attempts === 1) throw new TypeError("Failed to fetch");
+    return input.length;
+  }, (state) => states.push(state));
+
+  await upload.select("inventory");
+  assert.deepEqual(states[states.length - 1], { status: "error", message: "Could not load the Scryfall data. Check your connection and try again." });
+
+  await upload.retry();
+  assert.deepEqual(states[states.length - 1], { status: "ready", result: 9 });
+  assert.equal(attempts, 2);
+});
+
+test("given an older upload match when another file is selected then its completion cannot replace the newer result", async () => {
+  const states: UploadMatchingState<string>[] = [];
+  let resolveOld: (_value: string) => void = () => {};
+  const upload = createUploadMatching<string, string>((input) => input === "old"
+    ? new Promise((resolve) => { resolveOld = resolve; })
+    : Promise.resolve(input), (state) => states.push(state));
+
+  const old = upload.select("old");
+  await upload.select("new");
+  resolveOld("old");
+  await old;
+
+  assert.deepEqual(states, [{ status: "loading" }, { status: "loading" }, { status: "ready", result: "new" }]);
+});
+
+test("given removal during a pending match when it fails then the idle state is preserved and retry has no input", async () => {
+  const states: UploadMatchingState<string>[] = [];
+  let rejectOld: (_error: Error) => void = () => {};
+  const upload = createUploadMatching<string, string>(() => new Promise((_resolve, reject) => { rejectOld = reject; }), (state) => states.push(state));
+
+  const pending = upload.select("old");
+  await upload.select(null);
+  rejectOld(new Error("failed"));
+  await pending;
+  await upload.retry();
+
+  assert.deepEqual(states, [{ status: "loading" }, { status: "idle" }]);
 });

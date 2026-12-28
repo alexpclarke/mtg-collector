@@ -89,6 +89,19 @@ test("given the upload control when keyboard focused then its visible drop zone 
   assert.match(template, /v-if="file" type="button" class="cds--btn cds--btn--ghost upload-clear" @click="clearFile"/);
 });
 
+test("given Upload when a file is selected then matching starts automatically and gating, errors, and retry are exposed", () => {
+  const template = readFileSync("src/main.ts", "utf8");
+  const run = template.slice(template.indexOf("async function run()"), template.indexOf("return {", template.indexOf("async function run()")));
+
+  assert.match(template, /function selectFile\(nextFile\) \{[\s\S]*?void uploadMatching\.select\(nextFile\)/);
+  assert.match(template, /function onFileChange\(event\) \{\s*selectFile\(event\.target\.files/);
+  assert.match(template, /function onFileDrop\(event\) \{[\s\S]*?selectFile\(event\.dataTransfer/);
+  assert.match(template, /:disabled="loading \|\| uploadMatchState\.status !== 'ready'"/);
+  assert.match(template, /v-if="uploadMatchState\.status === 'error'"[\s\S]*?title="Could not match inventory"[\s\S]*?role="alert"/);
+  assert.match(template, /@click="retryUploadMatching">Retry matching/);
+  assert.doesNotMatch(run, /inventoryMatchCache\.get|matchInventory\(/);
+});
+
 test("given Options when rendered then all settings are in one list and their labels include checkbox guidance", () => {
   const template = readFileSync("src/main.ts", "utf8");
   const options = template.slice(template.indexOf('id="options-heading"'), template.indexOf('class="controls-secondary"', template.indexOf('id="options-heading"')));

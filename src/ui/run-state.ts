@@ -21,6 +21,46 @@ export function canNavigateWorkflowStep(step, hasFile, hasPlan) {
   return step === 3 && hasPlan;
 }
 
+export type UploadMatchingState<Result> =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "ready"; result: Result }
+  | { status: "error"; message: string };
+
+export function createUploadMatching<Input, Result>(
+  match: (_input: Input) => Promise<Result>,
+  publish: (_state: UploadMatchingState<Result>) => void,
+) {
+  let currentInput: Input | null = null;
+  let request = 0;
+
+  async function start(input: Input, currentRequest: number) {
+    publish({ status: "loading" });
+    try {
+      const result = await match(input);
+      if (request === currentRequest) publish({ status: "ready", result });
+    } catch (error) {
+      if (request === currentRequest) publish({ status: "error", message: toRunErrorMessage(error) });
+    }
+  }
+
+  return {
+    select(input: Input | null): Promise<void> {
+      currentInput = input;
+      const currentRequest = ++request;
+      if (input === null) {
+        publish({ status: "idle" });
+        return Promise.resolve();
+      }
+      return start(input, currentRequest);
+    },
+    retry(): Promise<void> {
+      if (currentInput === null) return Promise.resolve();
+      return start(currentInput, ++request);
+    },
+  };
+}
+
 export function createInventoryMatchCache<Result>() {
   let current: { key: string; resolveScryfall: boolean; promise: Promise<Result> } | null = null;
 

@@ -118,7 +118,7 @@ npm run sync:data
 ## Usage
 
 1. Open the app.
-2. Choose an inventory CSV file.
+2. Choose an inventory CSV file. Matching starts automatically; wait for it to finish before continuing. If matching fails, retry or choose another file.
 3. Continue to Options and set box capacity.
 4. Click Build packing plan.
 

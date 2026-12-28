@@ -207,3 +207,22 @@ test("given an uploaded File when reading then headers and empty lines are handl
   assert.equal(rows[0]["Tradelist Count"], "2");
   assert.equal(rows[0].Name, "Lightning Bolt");
 });
+
+test("given an unreadable uploaded File when reading then the file error is surfaced", async (context) => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "FileReader");
+  class FileReader {
+    onerror: ((_event: Event) => void) | null = null;
+    error = new Error("access denied");
+
+    readAsText() {
+      this.onerror?.(new Event("error"));
+    }
+  }
+  Object.defineProperty(globalThis, "FileReader", { configurable: true, value: FileReader });
+  context.after(() => {
+    if (original) Object.defineProperty(globalThis, "FileReader", original);
+    else Reflect.deleteProperty(globalThis, "FileReader");
+  });
+
+  await assert.rejects(readInventoryCsv(new File(["inventory"], "inventory.csv")), /Could not read inventory CSV: access denied/);
+});

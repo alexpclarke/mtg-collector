@@ -74,7 +74,7 @@ export async function readInventoryCsv(input: File | string): Promise<InventoryR
           reject(error);
         }
       },
-      error: reject,
+      error: (error) => reject(new Error(`Could not read inventory CSV: ${error?.message || "the file could not be read."}`)),
     });
   });
 }

@@ -15,7 +15,8 @@ import "@carbon/web-components/es/components/select/select.js";
 import "@carbon/web-components/es/components/select/select-item.js";
 import "@carbon/web-components/es/components/skip-to-content/index.js";
 import "@carbon/web-components/es/components/tile/tile.js";
-import { resetRunOutputRefs, applyRunFailure, canNavigateWorkflowStep, workflowStepState, createInventoryMatchCache } from "./ui/run-state.ts";
+import { resetRunOutputRefs, applyRunFailure, canNavigateWorkflowStep, workflowStepState, createInventoryMatchCache, createUploadMatching } from "./ui/run-state.ts";
+import type { UploadMatchingState } from "./ui/run-state.ts";
 import { loadScryfallSets, fetchScryfallDataTimestamp, resolveCardsByIdentifier, applyResolutionToInventoryRows, buildScryfallCardUrl } from "./services/scryfall.ts";
 import { FOREIGN_BOX_LABEL } from "./domain/constants.ts";
 import "./ui/theme.ts";
@@ -35,6 +36,7 @@ const app = createApp({
     const currentStep = ref(1);
     const file = ref(null);
     const loading = ref(false);
+    const uploadMatchState = ref<UploadMatchingState<InventoryMatchingResult>>({ status: "idle" });
     const error = ref("");
     const statusMessage = ref("");
     const isFileDragOver = ref(false);
@@ -51,6 +53,7 @@ const app = createApp({
     onUnmounted(() => {
       stopSegmentEscape?.();
       segmentTooltip.reset();
+      void uploadMatching.select(null);
     });
     const selectedBoxIndex = ref(null);
     const selectedSetInfo = ref(null);
@@ -97,7 +100,28 @@ const app = createApp({
     }
 
     const inventoryMatchCache = createInventoryMatchCache<InventoryMatchingResult>();
-    watch(file, () => inventoryMatchCache.clear());
+    const uploadMatching = createUploadMatching<File, InventoryMatchingResult>((input) => {
+      const resolveScryfall = settingRefs["resolve-scryfall"];
+      const groupingOptions = {
+        separateForeignLanguage: settingRefs["separate-foreign"],
+        nativeLanguage: settingRefs["native-language"],
+      };
+      return inventoryMatchCache.get(fileFingerprint(input), resolveScryfall, () => matchInventory(input, {
+        ...groupingOptions,
+        resolveScryfall,
+      }, {
+        loadSets: loadScryfallSets,
+        resolveIdentifiers: resolveCardsByIdentifier,
+        applyResolution: applyResolutionToInventoryRows,
+      }));
+    }, (state) => {
+      uploadMatchState.value = state;
+    });
+    watch(() => settingRefs["resolve-scryfall"], () => {
+      if (!file.value) return;
+      inventoryMatchCache.clear();
+      void uploadMatching.retry();
+    });
 
     const reviewOpen = ref(false);
     const boxModalEl = ref(null);
@@ -131,8 +155,15 @@ const app = createApp({
     // what already produced the displayed output.
     const canRun = computed(() => {
       const capacity = Number(settingRefs["box-capacity"]);
-      if (!file.value || !Number.isFinite(capacity) || capacity < 1) return false;
+      if (!file.value || uploadMatchState.value.status !== "ready" || !Number.isFinite(capacity) || capacity < 1) return false;
       return !hasCurrentPlan.value;
+    });
+
+    const uploadHint = computed(() => {
+      if (uploadMatchState.value.status === "loading") return "Matching cards with Scryfall...";
+      if (uploadMatchState.value.status === "ready") return "Matching complete. Ready to continue.";
+      if (uploadMatchState.value.status === "error") return "Matching failed. Retry or choose another file.";
+      return "or choose a file from your computer";
     });
 
     function normalizeBoxCapacity() {
@@ -149,11 +180,11 @@ const app = createApp({
     }
 
     function canNavigateToStep(step) {
-      return canNavigateWorkflowStep(step, Boolean(file.value), hasPlan.value);
+      return canNavigateWorkflowStep(step, uploadMatchState.value.status === "ready", hasPlan.value);
     }
 
     function stepState(step) {
-      return workflowStepState(step, currentStep.value, Boolean(file.value), hasPlan.value);
+      return workflowStepState(step, currentStep.value, uploadMatchState.value.status === "ready", hasPlan.value);
     }
 
     function stepStatus(step) {
@@ -182,8 +213,15 @@ const app = createApp({
 
     // ── File input handlers ───────────────────────────────────────────────────
 
+    function selectFile(nextFile) {
+      file.value = nextFile;
+      error.value = "";
+      inventoryMatchCache.clear();
+      void uploadMatching.select(nextFile);
+    }
+
     function onFileChange(event) {
-      file.value = event.target.files?.[0] || null;
+      selectFile(event.target.files?.[0] || null);
       if (event.target) event.target.value = "";
     }
 
@@ -200,13 +238,19 @@ const app = createApp({
     function onFileDrop(event) {
       event.preventDefault();
       isFileDragOver.value = false;
-      file.value = event.dataTransfer?.files?.[0] || null;
+      selectFile(event.dataTransfer?.files?.[0] || null);
       if (fileInput.value) fileInput.value.value = "";
     }
 
     async function clearFile() {
-      file.value = null;
+      selectFile(null);
       if (fileInput.value) fileInput.value.value = "";
+      await nextTick();
+      fileInput.value?.focus();
+    }
+
+    async function retryUploadMatching() {
+      void uploadMatching.retry();
       await nextTick();
       fileInput.value?.focus();
     }
@@ -283,6 +327,10 @@ const app = createApp({
         error.value = "Choose a CSV file first.";
         return;
       }
+      if (uploadMatchState.value.status !== "ready") {
+        error.value = "Wait for inventory matching to finish before building a plan.";
+        return;
+      }
       if (!settingRefs["box-capacity"] || settingRefs["box-capacity"] <= 0) {
         error.value = "Box capacity must be a positive number.";
         return;
@@ -301,21 +349,11 @@ const app = createApp({
       loading.value = true;
       statusMessage.value = "Building packing plan.";
       try {
-        const fileToMatch = file.value;
-        const fileKey = fileFingerprint(fileToMatch);
         const groupingOptions = {
           separateForeignLanguage: settingRefs["separate-foreign"],
           nativeLanguage: settingRefs["native-language"],
         };
-        const matching = await inventoryMatchCache.get(fileKey, settingRefs["resolve-scryfall"], () => matchInventory(fileToMatch, {
-          ...groupingOptions,
-          resolveScryfall: settingRefs["resolve-scryfall"],
-        }, {
-          loadSets: loadScryfallSets,
-          resolveIdentifiers: resolveCardsByIdentifier,
-          applyResolution: applyResolutionToInventoryRows,
-        }));
-        if (fileFingerprint(file.value) !== fileKey) return;
+        const matching = uploadMatchState.value.result;
         const parsed = groupMatchedInventory(matching, groupingOptions);
         const packed = packSetsIntoBoxes(parsed.packable, Number(settingRefs["box-capacity"]), {
           firstBoxStartYear: settingRefs["start-at-1993"] ? 1993 : null,
@@ -371,6 +409,8 @@ const app = createApp({
       activeFile,
       file,
       loading,
+      uploadMatchState,
+      uploadHint,
       error,
       statusMessage,
       isFileDragOver,
@@ -388,6 +428,7 @@ const app = createApp({
       onFileDragLeave,
       onFileDrop,
       clearFile,
+      retryUploadMatching,
       fileInput,
       settingRefs,
       activeSettings,
@@ -508,10 +549,10 @@ const app = createApp({
                 @dragleave="onFileDragLeave"
                 @drop="onFileDrop"
               >
-                <span class="upload-mark" aria-hidden="true">{{ file ? '✓' : '+' }}</span>
+                <span class="upload-mark" aria-hidden="true">{{ !file ? '+' : uploadMatchState.status === 'loading' ? '…' : uploadMatchState.status === 'error' ? '!' : '✓' }}</span>
                 <span class="upload-copy" aria-live="polite" aria-atomic="true">
                   <span class="upload-title">{{ file ? file.name : 'Drop your CSV inventory here' }}</span>
-                  <span class="upload-hint">{{ file ? 'Ready to build your packing plan' : 'or choose a file from your computer' }}</span>
+                  <span class="upload-hint">{{ uploadHint }}</span>
                 </span>
               </label>
               <input
@@ -524,15 +565,27 @@ const app = createApp({
               />
             </div>
             <button v-if="file" type="button" class="cds--btn cds--btn--ghost upload-clear" @click="clearFile">Remove file</button>
+            <button v-if="uploadMatchState.status === 'error'" type="button" class="cds--btn cds--btn--ghost upload-clear" @click="retryUploadMatching">Retry matching</button>
           </div>
         </div>
+
+        <cds-inline-notification
+          v-if="uploadMatchState.status === 'error'"
+          class="error"
+          kind="error"
+          title="Could not match inventory"
+          :subtitle="uploadMatchState.message"
+          status-icon-description="Error"
+          hide-close-button
+          role="alert"
+        ></cds-inline-notification>
 
         <div class="controls-secondary">
           <span class="run-caption cds--type-helper-text-01">CSV files are processed in your browser.</span>
           <button
             class="cds--btn cds--btn--primary controls-run"
             type="button"
-            :disabled="loading || !file"
+            :disabled="loading || uploadMatchState.status !== 'ready'"
             @click="navigateToStep(2)"
           >
             Continue to options
