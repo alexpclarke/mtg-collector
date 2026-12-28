@@ -1,6 +1,19 @@
 // DOM utilities that perform direct manipulation outside of Vue's control.
 // Kept separate so the Vue layer (main.ts) stays declarative.
 
+export function listenForEscape(
+  target: Pick<EventTarget, "addEventListener" | "removeEventListener">,
+  isOpen: () => boolean,
+  dismiss: () => void,
+) {
+  function onKeydown(event: Event) {
+    if ("key" in event && event.key === "Escape" && isOpen()) dismiss();
+  }
+
+  target.addEventListener("keydown", onKeydown);
+  return () => target.removeEventListener("keydown", onKeydown);
+}
+
 // Opens a URL in a new tab without leaving a dangling <a> element in the DOM.
 // Uses rel="noopener noreferrer" to prevent the opened page from accessing
 // window.opener (security best practice for outbound links).
@@ -32,7 +45,10 @@ export function trapModalFocus(event) {
   const last = focusable[focusable.length - 1];
   const active = document.activeElement;
 
-  if (event.shiftKey && active === first) {
+  if (active === root || !container.contains(active)) {
+    (event.shiftKey ? last : first).focus();
+    event.preventDefault();
+  } else if (event.shiftKey && active === first) {
     last.focus();
     event.preventDefault();
   } else if (!event.shiftKey && active === last) {
