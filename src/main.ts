@@ -5,7 +5,6 @@
 // the imported modules and exposes the resulting state/methods to the template.
 // @ts-nocheck
 import { createApp, ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from "vue";
-import Papa from "papaparse";
 import "./ui/styles.scss";
 import "@carbon/web-components/es/components/checkbox/checkbox.js";
 import "@carbon/web-components/es/components/notification/inline-notification.js";
@@ -20,8 +19,8 @@ import { resetRunOutputRefs, applyRunFailure, canNavigateWorkflowStep, workflowS
 import { loadScryfallSets, fetchScryfallDataTimestamp, resolveCardsByIdentifier, applyResolutionToInventoryRows, buildScryfallCardUrl } from "./services/scryfall.ts";
 import { FOREIGN_BOX_LABEL } from "./domain/constants.ts";
 import "./ui/theme.ts";
-import { buildSetMappings } from "./domain/sets.ts";
-import { languageAbbreviation, formatSetCode, parseRows, packSetsIntoBoxes, isForeignBoxLabel, formatForeignCodes, foreignCardsBySet } from "./domain/parsing.ts";
+import { matchInventory } from "./domain/inventory.ts";
+import { languageAbbreviation, formatSetCode, packSetsIntoBoxes, isForeignBoxLabel, formatForeignCodes, foreignCardsBySet } from "./domain/parsing.ts";
 import { Language } from "./domain/language.ts";
 import { colorForIndex } from "./ui/colors.ts";
 import { getTooltipPosition, cardsForBox, boxModalColumns, cardRowKey } from "./ui/layout.ts";
@@ -271,15 +270,7 @@ const app = createApp({
 
     // ── Run pipeline ──────────────────────────────────────────────────────────
 
-    // Main run function. Orchestrates the full pipeline:
-    //   1. Reset output refs
-    //   2. Concurrently load Scryfall sets + parse the CSV file
-    //   3. Build set mappings from the Scryfall sets data
-    //   4. Do a first-pass parse to identify which Scryfall IDs need resolution
-    //   5. Resolve Scryfall IDs to edition codes/collector numbers (if enabled)
-    //   6. Re-parse with resolved data applied
-    //   7. Pack the resolved sets into boxes
-    //   8. Write results to reactive refs for the template to render
+    // Matches inventory before packing and writes the output to reactive refs.
     async function run() {
       error.value = "";
       statusMessage.value = "";
@@ -306,44 +297,21 @@ const app = createApp({
       loading.value = true;
       statusMessage.value = "Building packing plan.";
       try {
-        const [{ sets: scryfallSets }, rows] = await Promise.all([
-          loadScryfallSets(),
-          new Promise((resolve, reject) => {
-            Papa.parse(file.value, {
-              header: true,
-              skipEmptyLines: true,
-              complete: (result) => resolve(result.data),
-              error: reject,
-            });
-          }),
-        ]);
-
-        const mappings = buildSetMappings(scryfallSets);
-        const firstPass = parseRows(rows, mappings, settingRefs["separate-foreign"], settingRefs["native-language"]);
-
-        let rowsToParse = rows;
-        let unresolvedLookupIds = [];
-
-        // Extract all Scryfall IDs from input rows for resolution
-        const allScryfallIds = rows
-          .map((row) => String(row["Scryfall ID"] || "").trim())
-          .filter(Boolean);
-
-        if (settingRefs["resolve-scryfall"] && allScryfallIds.length) {
-          const { resolvedByIdentifier, unresolvedIdentifiers } = await resolveCardsByIdentifier(allScryfallIds);
-          unresolvedLookupIds = unresolvedIdentifiers;
-          if (Object.keys(resolvedByIdentifier).length) {
-            rowsToParse = applyResolutionToInventoryRows(rows, resolvedByIdentifier);
-          }
-        }
-
-        const parsed = parseRows(rowsToParse, mappings, settingRefs["separate-foreign"], settingRefs["native-language"]);
+        const parsed = await matchInventory(file.value, {
+          separateForeignLanguage: settingRefs["separate-foreign"],
+          nativeLanguage: settingRefs["native-language"],
+          resolveScryfall: settingRefs["resolve-scryfall"],
+        }, {
+          loadSets: loadScryfallSets,
+          resolveIdentifiers: resolveCardsByIdentifier,
+          applyResolution: applyResolutionToInventoryRows,
+        });
         const packed = packSetsIntoBoxes(parsed.packable, Number(settingRefs["box-capacity"]), {
           firstBoxStartYear: settingRefs["start-at-1993"] ? 1993 : null,
           packingStrategy: settingRefs["packing-strategy"],
           separateForeignLanguage: settingRefs["separate-foreign"],
           nativeLanguage: settingRefs["native-language"],
-          mappings,
+          mappings: parsed.mappings,
         });
 
         let colorOffset = 0;
@@ -356,17 +324,9 @@ const app = createApp({
         selectedBoxIndex.value = null;
         activeFile.value = file.value;
         activeSettings.value = { ...settingRefs };
-        missingEditionList.value = parsed.missingEditionList;
-        missingEditionTotal.value = parsed.missingEditionTotal;
-
-        const firstCount = firstPass.missingEditionTotal;
-        const resolvedCount = Math.max(0, firstCount - parsed.missingEditionTotal);
-        if (firstCount > 0) {
-          const unresolvedPart = unresolvedLookupIds.length
-            ? ` ${unresolvedLookupIds.length} Scryfall ID lookups failed.`
-            : "";
-          resolutionSummary.value = `Resolved ${resolvedCount} review cards by Scryfall ID (${firstCount} -> ${parsed.missingEditionTotal}).${unresolvedPart}`;
-        }
+        missingEditionList.value = parsed.unmatchedCards;
+        missingEditionTotal.value = parsed.unmatchedCount;
+        resolutionSummary.value = parsed.resolutionSummary;
         currentStep.value = 3;
         statusMessage.value = "Packing plan ready.";
         await focusStepHeading();
