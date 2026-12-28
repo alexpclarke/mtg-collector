@@ -4,30 +4,32 @@
 // This file intentionally contains no business logic — it only wires together
 // the imported modules and exposes the resulting state/methods to the template.
 // @ts-nocheck
-import { createApp, ref, computed, watch, nextTick } from "vue";
+import { createApp, ref, reactive, computed, watch, nextTick } from "vue";
 import Papa from "papaparse";
 import "./ui/styles.scss";
+import "@carbon/web-components/es/components/checkbox/checkbox.js";
 import "@carbon/web-components/es/components/notification/inline-notification.js";
+import "@carbon/web-components/es/components/number-input/number-input.js";
 import "@carbon/web-components/es/components/progress-indicator/progress-indicator.js";
 import "@carbon/web-components/es/components/progress-indicator/progress-step.js";
+import "@carbon/web-components/es/components/select/select.js";
+import "@carbon/web-components/es/components/select/select-item.js";
 import "@carbon/web-components/es/components/skip-to-content/index.js";
+import "@carbon/web-components/es/components/tile/tile.js";
 import { resetRunOutputRefs, applyRunFailure, canNavigateWorkflowStep, workflowStepState } from "./ui/run-state.ts";
 import { loadScryfallSets, fetchScryfallDataTimestamp, resolveCardsByIdentifier, applyResolutionToInventoryRows, buildScryfallCardUrl } from "./services/scryfall.ts";
 import { FOREIGN_BOX_LABEL } from "./domain/constants.ts";
 import "./ui/theme.ts";
 import { buildSetMappings } from "./domain/sets.ts";
 import { languageAbbreviation, formatSetCode, parseRows, packSetsIntoBoxes, isForeignBoxLabel, formatForeignCodes, foreignCardsBySet } from "./domain/parsing.ts";
+import { Language } from "./domain/language.ts";
 import { colorForIndex } from "./ui/colors.ts";
 import { getTooltipPosition, cardsForBox, boxModalColumns, cardRowKey } from "./ui/layout.ts";
 import { openExternalLink, trapModalFocus } from "./ui/dom.ts";
-import { useSettings } from "./ui/settings/useSettings.ts";
-import SettingCheckbox from "./ui/settings/SettingCheckbox.vue";
-import SettingText from "./ui/settings/SettingText.vue";
-import SettingInteger from "./ui/settings/SettingInteger.vue";
-import SettingDropdown from "./ui/settings/SettingDropdown.vue";
+import OptionHelp from "./ui/OptionHelp.vue";
 
 const app = createApp({
-  components: { SettingCheckbox, SettingText, SettingInteger, SettingDropdown },
+  components: { OptionHelp },
   setup() {
     const currentStep = ref(1);
     const file = ref(null);
@@ -55,9 +57,28 @@ const app = createApp({
           + " " + date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
       }
     });
-    const settings = useSettings();
-    const { settingRefs, activeSettings, SETTINGS, SETTINGS_BY_ID: s_by_id } = settings;
+    const defaultSettings = {
+      "start-at-1993": true,
+      "packing-strategy": "optimized",
+      "box-capacity": 1100,
+      "separate-foreign": true,
+      "native-language": Language.English.name,
+      "resolve-scryfall": true,
+    };
+    const settingIds = Object.keys(defaultSettings);
+    const settingRefs = reactive({ ...defaultSettings });
+    const activeSettings = ref({ ...defaultSettings });
+    const boxCapacityInput = ref(String(defaultSettings["box-capacity"]));
+    const languageOptions = Language.getNames();
     const activeFile = ref(null);
+    const optionDescriptions = {
+      "start-at-1993": "Start the first box at 1993, or use your oldest year.",
+      "packing-strategy": "Optimized uses the current box-filling algorithm; chronological packs sets by release date.",
+      "box-capacity": "Minimum: 1 card. Default: 1100.",
+      "separate-foreign": "When enabled, non-native cards go into dedicated Foreign boxes; otherwise, they stay with their sets.",
+      "native-language": "When foreign cards are separated, cards in this language are considered native.",
+      "resolve-scryfall": "Use Scryfall to resolve collector numbers; otherwise, keep the CSV values as-is.",
+    };
 
     // Returns a cheap identity string for a File object using its stable
     // metadata. Two File objects pointing at the same on-disk file produce the
@@ -87,7 +108,7 @@ const app = createApp({
     const hasPlan = computed(() => Boolean(activeFile.value));
     const hasCurrentPlan = computed(() => {
       if (!hasPlan.value || fileFingerprint(file.value) !== fileFingerprint(activeFile.value)) return false;
-      return SETTINGS.every((setting) => settingRefs[setting.id] === activeSettings.value[setting.id]);
+      return settingIds.every((settingId) => settingRefs[settingId] === activeSettings.value[settingId]);
     });
     const hasStalePlan = computed(() => hasPlan.value && !hasCurrentPlan.value);
     watch(hasStalePlan, (stale) => {
@@ -98,9 +119,22 @@ const app = createApp({
     // what already produced the displayed output.
     const canRun = computed(() => {
       const capacity = Number(settingRefs["box-capacity"]);
-      if (!file.value || !Number.isFinite(capacity) || capacity < s_by_id["box-capacity"].min) return false;
+      if (!file.value || !Number.isFinite(capacity) || capacity < 1) return false;
       return !hasCurrentPlan.value;
     });
+
+    function normalizeBoxCapacity() {
+      const capacity = Number(settingRefs["box-capacity"]);
+      settingRefs["box-capacity"] = Number.isFinite(capacity) ? Math.max(1, Math.trunc(capacity)) : 1;
+      boxCapacityInput.value = String(settingRefs["box-capacity"]);
+    }
+
+    function onBoxCapacityInput(event) {
+      const value = String(event.detail.value);
+      boxCapacityInput.value = value;
+      const capacity = Number(value);
+      settingRefs["box-capacity"] = value.trim() && Number.isFinite(capacity) ? capacity : 0;
+    }
 
     function canNavigateToStep(step) {
       return canNavigateWorkflowStep(step, Boolean(file.value), hasPlan.value);
@@ -311,7 +345,7 @@ const app = createApp({
         boxes.value = packed;
         selectedBoxIndex.value = null;
         activeFile.value = file.value;
-        settings.snapshotSettings();
+        activeSettings.value = { ...settingRefs };
         missingEditionList.value = parsed.missingEditionList;
         missingEditionTotal.value = parsed.missingEditionTotal;
         totalCards.value = packed.reduce((acc, b) => acc + b.totalCount, 0);
@@ -377,7 +411,13 @@ const app = createApp({
       onFileDrop,
       clearFile,
       fileInput,
-      ...settings,
+      settingRefs,
+      activeSettings,
+      boxCapacityInput,
+      languageOptions,
+      optionDescriptions,
+      normalizeBoxCapacity,
+      onBoxCapacityInput,
       onSegmentEnter,
       onSegmentMove,
       onSegmentLeave,
@@ -533,34 +573,107 @@ const app = createApp({
           </div>
         </div>
 
-        <div class="settings-grid">
-          <template v-for="setting in SETTINGS" :key="setting.id">
-            <SettingCheckbox
-              v-if="setting instanceof CheckboxSetting"
-              :setting="setting"
-              v-model="settingRefs[setting.id]"
-            />
-
-            <SettingText
-              v-else-if="setting instanceof TextSetting"
-              :setting="setting"
-              v-model="settingRefs[setting.id]"
-            />
-
-            <SettingInteger
-              v-else-if="setting instanceof IntegerSetting"
-              :setting="setting"
-              v-model="settingRefs[setting.id]"
-              @normalize="normalizeSettingValue"
-            />
-
-            <SettingDropdown
-              v-else-if="setting instanceof DropdownSetting"
-              :setting="setting"
-              v-model="settingRefs[setting.id]"
-            />
-          </template>
-        </div>
+        <fieldset class="cds--fieldset options-fieldset">
+          <legend class="cds--visually-hidden">Packing options</legend>
+          <ul class="options-list cds--layer-two">
+            <li>
+              <cds-tile class="option-checkbox-tile">
+                <div class="option-checkbox-control">
+                  <cds-checkbox
+                    id="start-at-1993"
+                    :checked="settingRefs['start-at-1993']"
+                    @cds-checkbox-changed="settingRefs['start-at-1993'] = $event.detail.checked"
+                  >
+                    <span>Start at 1993</span>
+                    <span class="cds--visually-hidden">{{ optionDescriptions['start-at-1993'] }}</span>
+                  </cds-checkbox>
+                  <span class="option-checkbox-state" :class="{ 'option-checkbox-state--on': settingRefs['start-at-1993'] }" aria-hidden="true">{{ settingRefs['start-at-1993'] ? 'On' : 'Off' }}</span>
+                </div>
+                <OptionHelp id="start-at-1993-help" label="More about starting at 1993" :text="optionDescriptions['start-at-1993']" />
+              </cds-tile>
+            </li>
+            <li>
+              <cds-tile>
+                <cds-select
+                  id="packing-strategy"
+                  label-text="Packing strategy"
+                  :value="settingRefs['packing-strategy']"
+                  @cds-select-selected="settingRefs['packing-strategy'] = $event.detail.value"
+                >
+                  <cds-select-item value="optimized" :selected="settingRefs['packing-strategy'] === 'optimized'">Optimized packing</cds-select-item>
+                  <cds-select-item value="chronological" :selected="settingRefs['packing-strategy'] === 'chronological'">Chronological order</cds-select-item>
+                </cds-select>
+                <OptionHelp id="packing-strategy-help" label="More about packing strategy" :text="optionDescriptions['packing-strategy']" />
+              </cds-tile>
+            </li>
+            <li>
+              <cds-tile>
+                <cds-number-input
+                  id="box-capacity"
+                  label="Box capacity"
+                  type="number"
+                  min="1"
+                  step="1"
+                  hide-steppers
+                  :value="boxCapacityInput"
+                  @cds-number-input="onBoxCapacityInput"
+                  @focusout="normalizeBoxCapacity"
+                ></cds-number-input>
+                <OptionHelp id="box-capacity-help" label="More about box capacity" :text="optionDescriptions['box-capacity']" />
+              </cds-tile>
+            </li>
+            <li>
+              <cds-tile class="option-checkbox-tile">
+                <div class="option-checkbox-control">
+                  <cds-checkbox
+                    id="separate-foreign"
+                    :checked="settingRefs['separate-foreign']"
+                    @cds-checkbox-changed="settingRefs['separate-foreign'] = $event.detail.checked"
+                  >
+                    <span>Separate foreign language cards</span>
+                    <span class="cds--visually-hidden">{{ optionDescriptions['separate-foreign'] }}</span>
+                  </cds-checkbox>
+                  <span class="option-checkbox-state" :class="{ 'option-checkbox-state--on': settingRefs['separate-foreign'] }" aria-hidden="true">{{ settingRefs['separate-foreign'] ? 'On' : 'Off' }}</span>
+                </div>
+                <OptionHelp id="separate-foreign-help" label="More about separating foreign language cards" :text="optionDescriptions['separate-foreign']" />
+              </cds-tile>
+            </li>
+            <li>
+              <cds-tile>
+                <cds-select
+                  id="native-language"
+                  label-text="Native language"
+                  :value="settingRefs['native-language']"
+                  @cds-select-selected="settingRefs['native-language'] = $event.detail.value"
+                >
+                  <cds-select-item
+                    v-for="language in languageOptions"
+                    :key="language"
+                    :value="language"
+                    :selected="settingRefs['native-language'] === language"
+                  >{{ language }}</cds-select-item>
+                </cds-select>
+                <OptionHelp id="native-language-help" label="More about native language" :text="optionDescriptions['native-language']" />
+              </cds-tile>
+            </li>
+            <li>
+              <cds-tile class="option-checkbox-tile">
+                <div class="option-checkbox-control">
+                  <cds-checkbox
+                    id="resolve-scryfall"
+                    :checked="settingRefs['resolve-scryfall']"
+                    @cds-checkbox-changed="settingRefs['resolve-scryfall'] = $event.detail.checked"
+                  >
+                    <span>Resolve collector numbers from Scryfall</span>
+                    <span class="cds--visually-hidden">{{ optionDescriptions['resolve-scryfall'] }}</span>
+                  </cds-checkbox>
+                  <span class="option-checkbox-state" :class="{ 'option-checkbox-state--on': settingRefs['resolve-scryfall'] }" aria-hidden="true">{{ settingRefs['resolve-scryfall'] ? 'On' : 'Off' }}</span>
+                </div>
+                <OptionHelp id="resolve-scryfall-help" label="More about resolving collector numbers" :text="optionDescriptions['resolve-scryfall']" />
+              </cds-tile>
+            </li>
+          </ul>
+        </fieldset>
 
         <div class="controls-secondary">
           <span class="run-caption cds--type-helper-text-01">

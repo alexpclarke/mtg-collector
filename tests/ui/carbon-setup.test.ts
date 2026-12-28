@@ -86,3 +86,36 @@ test("given the upload control when keyboard focused then its visible drop zone 
   assert.match(template, /class="upload-copy" aria-live="polite" aria-atomic="true"/);
   assert.match(template, /v-if="file" type="button" class="cds--btn cds--btn--ghost upload-clear" @click="clearFile"/);
 });
+
+test("given Options when rendered then all settings are in one list and their labels include checkbox guidance", () => {
+  const template = readFileSync("src/main.ts", "utf8");
+  const options = template.slice(template.indexOf('id="options-heading"'), template.indexOf('class="controls-secondary"', template.indexOf('id="options-heading"')));
+
+  assert.equal((options.match(/<fieldset/g) ?? []).length, 1);
+  assert.match(options, /<legend class="cds--visually-hidden">Packing options<\/legend>/);
+  assert.match(options, /<ul class="options-list cds--layer-two">/);
+  assert.equal((options.match(/<li>/g) ?? []).length, 6);
+  assert.equal((options.match(/class="cds--visually-hidden"/g) ?? []).length, 4);
+  assert.equal((options.match(/class="option-checkbox-tile"/g) ?? []).length, 3);
+  assert.equal((options.match(/class="option-checkbox-state"/g) ?? []).length, 3);
+  assert.match(options, /<cds-number-input[\s\S]*label="Box capacity"/);
+  assert.doesNotMatch(options, /helper-text=/);
+  assert.match(css, /\.cds--layer-two \{/);
+});
+
+test("given the Options list when resizing then it uses one column below large and two equal columns with a wide gutter above", () => {
+  assert.match(css, /\.options-list \{\s*display: grid;\s*grid-template-columns: minmax\(0, 1fr\);\s*gap: 2rem;/);
+  assert.match(css, /@media \(min-width: 66rem\) \{\s*\.options-list \{\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
+  assert.match(css, /\.options-list > li \{\s*display: grid;\s*min-width: 0;/);
+});
+
+test("given Options tiles when rendered then each has a labeled information toggletip", () => {
+  const template = readFileSync("src/main.ts", "utf8");
+  const options = template.slice(template.indexOf('id="options-heading"'), template.indexOf('class="controls-secondary"', template.indexOf('id="options-heading"')));
+
+  assert.equal((options.match(/<OptionHelp /g) ?? []).length, 6);
+  assert.equal((options.match(/label="More about /g) ?? []).length, 6);
+  assert.match(options, /id="box-capacity-help" label="More about box capacity"/);
+  assert.match(options, /:text="optionDescriptions\['box-capacity'\]"/);
+  assert.match(css, /\.option-help \{\s*position: absolute;\s*inset-block-start: 0\.5rem;\s*inset-inline-end: 0\.5rem;/);
+});

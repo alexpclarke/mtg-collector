@@ -248,6 +248,68 @@ body {
     margin-top: spacing.$spacing-06;
 }
 
+.options-fieldset {
+    min-width: 0;
+    margin-top: spacing.$spacing-06;
+}
+
+.options-list {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: spacing.$spacing-07;
+    padding: 0;
+    margin: 0;
+    list-style: none;
+}
+
+.options-list > li {
+    display: grid;
+    min-width: 0;
+}
+
+.options-list > li > cds-tile {
+    position: relative;
+    padding-inline-end: spacing.$spacing-08;
+}
+
+.option-checkbox-tile {
+    display: flex;
+    align-items: center;
+}
+
+.option-checkbox-control {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: spacing.$spacing-05;
+}
+
+.option-checkbox-control cds-checkbox {
+    min-width: 0;
+}
+
+.option-checkbox-state {
+    @include type.type-style("label-01");
+
+    flex: 0 0 auto;
+    color: var(--cds-text-secondary);
+    white-space: nowrap;
+}
+
+.option-checkbox-state--on {
+    color: var(--app-accent);
+}
+
+.option-help {
+    position: absolute;
+    inset-block-start: spacing.$spacing-03;
+    inset-inline-end: spacing.$spacing-03;
+    width: spacing.$spacing-07;
+    height: spacing.$spacing-07;
+}
+
 .controls-upload {
     min-width: 0;
 }
@@ -851,11 +913,11 @@ body {
 }
 
 @include bp.breakpoint-up("lg") {
-  .metrics {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .options-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .settings-grid {
+  .metrics {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
