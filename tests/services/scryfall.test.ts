@@ -180,6 +180,21 @@ test("given identifiers that are not valid UUIDs when resolving then both output
   assert.deepEqual(unresolvedIdentifiers, []);
 });
 
+test("given a failed card index request when retrying then the index is fetched again and can succeed", async () => {
+  store.clear();
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(null, { status: 503 });
+
+  try {
+    await assert.rejects(resolveCardsByIdentifier([ID_ALPHA]), /Failed to fetch \.\/data\/cards\.json\.gz: 503/);
+    globalThis.fetch = originalFetch;
+    const { resolvedByIdentifier } = await resolveCardsByIdentifier([ID_ALPHA]);
+    assert.equal(resolvedByIdentifier[ID_ALPHA].code, "mh3");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("given a valid identifier present in the card index when resolving then all card fields are returned", async () => {
   // Setup
   store.clear();

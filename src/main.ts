@@ -17,17 +17,18 @@ import "@carbon/web-components/es/components/skip-to-content/index.js";
 import "@carbon/web-components/es/components/tile/tile.js";
 import { resetRunOutputRefs, applyRunFailure, canNavigateWorkflowStep, workflowStepState, createInventoryMatchCache, createUploadMatching } from "./ui/run-state.ts";
 import type { UploadMatchingState } from "./ui/run-state.ts";
-import { loadScryfallSets, fetchScryfallDataTimestamp, resolveCardsByIdentifier, applyResolutionToInventoryRows, buildScryfallCardUrl } from "./services/scryfall.ts";
+import { fetchScryfallDataTimestamp, buildScryfallCardUrl } from "./services/scryfall.ts";
+import { parseInventory } from "./services/inventory.ts";
 import { FOREIGN_BOX_LABEL } from "./domain/constants.ts";
 import "./ui/theme.ts";
-import { groupMatchedInventory, matchInventory } from "./domain/inventory.ts";
-import type { InventoryMatchingResult } from "./domain/inventory.ts";
-import { languageAbbreviation, formatSetCode, packSetsIntoBoxes, isForeignBoxLabel, formatForeignCodes, foreignCardsBySet } from "./domain/parsing.ts";
+import type { InventoryParsingResult } from "./domain/inventory.ts";
+import { languageAbbreviation, formatSetCode, packInventoryCards, isForeignBoxLabel, formatForeignCodes, foreignCardsBySet } from "./domain/parsing.ts";
 import { Language } from "./domain/language.ts";
 import { colorForIndex } from "./ui/colors.ts";
 import { getTooltipPosition, cardsForBox, boxModalColumns, cardRowKey } from "./ui/layout.ts";
 import { listenForEscape, openExternalLink, trapModalFocus } from "./ui/dom.ts";
 import { createSegmentTooltipVisibility } from "./ui/segment-tooltip.ts";
+import { summarizeInventory } from "./ui/inventory-review.ts";
 import OptionHelp from "./ui/OptionHelp.vue";
 
 const app = createApp({
@@ -36,7 +37,7 @@ const app = createApp({
     const currentStep = ref(1);
     const file = ref(null);
     const loading = ref(false);
-    const uploadMatchState = ref<UploadMatchingState<InventoryMatchingResult>>({ status: "idle" });
+    const uploadMatchState = ref<UploadMatchingState<InventoryParsingResult>>({ status: "idle" });
     const error = ref("");
     const statusMessage = ref("");
     const isFileDragOver = ref(false);
@@ -95,17 +96,9 @@ const app = createApp({
       return f ? `${f.name}|${f.size}|${f.lastModified}` : null;
     }
 
-    const inventoryMatchCache = createInventoryMatchCache<InventoryMatchingResult>();
-    const uploadMatching = createUploadMatching<File, InventoryMatchingResult>((input) => {
-      const groupingOptions = {
-        separateForeignLanguage: settingRefs["separate-foreign"],
-        nativeLanguage: settingRefs["native-language"],
-      };
-      return inventoryMatchCache.get(fileFingerprint(input), () => matchInventory(input, groupingOptions, {
-        loadSets: loadScryfallSets,
-        resolveIdentifiers: resolveCardsByIdentifier,
-        applyResolution: applyResolutionToInventoryRows,
-      }));
+    const inventoryMatchCache = createInventoryMatchCache<InventoryParsingResult>();
+    const uploadMatching = createUploadMatching<File, InventoryParsingResult>((input) => {
+      return inventoryMatchCache.get(fileFingerprint(input), () => parseInventory(input));
     }, (state) => {
       uploadMatchState.value = state;
     });
@@ -155,10 +148,7 @@ const app = createApp({
 
     const uploadReview = computed(() => {
       if (uploadMatchState.value.status !== "ready") return null;
-      return groupMatchedInventory(uploadMatchState.value.result, {
-        separateForeignLanguage: settingRefs["separate-foreign"],
-        nativeLanguage: settingRefs["native-language"],
-      });
+      return summarizeInventory(uploadMatchState.value.result);
     });
 
     function normalizeBoxCapacity() {
@@ -347,13 +337,10 @@ const app = createApp({
           nativeLanguage: settingRefs["native-language"],
         };
         const matching = uploadMatchState.value.result;
-        const parsed = groupMatchedInventory(matching, groupingOptions);
-        const packed = packSetsIntoBoxes(parsed.packable, Number(settingRefs["box-capacity"]), {
+        const packed = packInventoryCards(matching.matched, Number(settingRefs["box-capacity"]), {
           firstBoxStartYear: settingRefs["start-at-1993"] ? 1993 : null,
           packingStrategy: settingRefs["packing-strategy"],
-          separateForeignLanguage: settingRefs["separate-foreign"],
-          nativeLanguage: settingRefs["native-language"],
-          mappings: matching.mappings,
+          ...groupingOptions,
         });
 
         let colorOffset = 0;
@@ -366,7 +353,7 @@ const app = createApp({
         selectedBoxIndex.value = null;
         activeFile.value = file.value;
         activeSettings.value = { ...settingRefs };
-        activePlanHasOnlyUnmatched.value = parsed.matchedCount === 0 && parsed.unmatchedCount > 0;
+        activePlanHasOnlyUnmatched.value = matching.matched.length === 0 && matching.unmatched.length > 0;
         currentStep.value = 3;
         statusMessage.value = activePlanHasOnlyUnmatched.value
           ? "Packing plan ready. All cards were unmatched; no boxes were created."
@@ -819,7 +806,6 @@ const app = createApp({
             </button>
             <div class="cds--accordion__wrapper">
               <div id="review-list-content" class="cds--accordion__content">
-                <p v-if="uploadReview.resolutionSummary" class="cds--type-body-compact-01 review-resolution-note">{{ uploadReview.resolutionSummary }}</p>
                 <div class="missing-table-scroll" role="region" aria-label="Unmatched cards table" :tabindex="reviewOpen ? 0 : -1">
                 <table class="missing-table cds--data-table cds--data-table--compact">
                   <thead>
@@ -835,7 +821,7 @@ const app = createApp({
                   <tbody>
                     <tr
                       v-for="m in uploadReview.unmatchedCards"
-                      :key="m.reason + m.name + m.edition + m.language + m.code"
+                      :key="m.key"
                       class="missing-row cds--type-body-compact-01"
                       :class="{ 'missing-row-link': m.scryfallId }"
                       @click="m.scryfallId && openExternalLink(buildScryfallCardUrl({ scryfallId: m.scryfallId, setCode: m.code, collectorNumber: m.collectorNumber, language: m.language }))"

@@ -99,7 +99,7 @@ test("given Upload when a file is selected then matching starts automatically an
   assert.match(template, /:disabled="loading \|\| uploadMatchState\.status !== 'ready'"/);
   assert.match(template, /v-if="uploadMatchState\.status === 'error'"[\s\S]*?title="Could not match inventory"[\s\S]*?role="alert"/);
   assert.match(template, /@click="retryUploadMatching">Retry matching/);
-  assert.doesNotMatch(run, /inventoryMatchCache\.get|matchInventory\(/);
+  assert.doesNotMatch(run, /inventoryMatchCache\.get|parseInventory\(/);
 });
 
 test("given Upload when matching finishes then it shows quantities and warns that unmatched cards will not be packed", () => {
@@ -180,7 +180,7 @@ test("given Output when rendered then summary tiles are removed while the box br
 test("given an all-unmatched plan when rendered then Output explains the empty result and links to the current Upload review", () => {
   const template = readFileSync("src/main.ts", "utf8");
 
-  assert.match(template, /activePlanHasOnlyUnmatched\.value = parsed\.matchedCount === 0 && parsed\.unmatchedCount > 0/);
+  assert.match(template, /activePlanHasOnlyUnmatched\.value = matching\.matched\.length === 0 && matching\.unmatched\.length > 0/);
   assert.match(template, /v-if="activePlanHasOnlyUnmatched"[\s\S]*?All cards in this inventory were unmatched and excluded from boxes/);
   assert.match(template, /v-if="hasCurrentPlan"[\s\S]*?@click="navigateToStep\(1\)">Review unmatched cards on Upload/);
   assert.match(template, /v-else class="cds--type-body-long-01">No boxes were created from this inventory/);

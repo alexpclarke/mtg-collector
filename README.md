@@ -16,7 +16,8 @@ A browser-based Vue app for matching MTG inventory CSV data against Scryfall and
 - `index.html` - App entry page
 - `src/main.ts` - App composition and Vue template
 - `src/domain/` - Pure business logic (parsing, packing, sorting, sets, language)
-- `src/domain/inventory.ts` - CSV ingestion and inventory matching with injected Scryfall operations; packing options can regroup cached matches
+- `src/domain/inventory.ts` - CSV ingestion and the two-list parsing result types
+- `src/services/inventory.ts` - CSV-only parsing API; Scryfall operations are wired internally
 - `src/services/scryfall.ts` - Scryfall fetch/cache helpers
 - `src/ui/run-state.ts` - Run/reset failure-state helpers
 - `src/ui/styles.scss` - App styles source (Sass)
@@ -133,6 +134,13 @@ npm run sync:data
 4. Click Build packing plan. Unmatched cards are excluded from boxes.
 
 The step navigation lets you return to Upload or Options. Matching results stay available when navigating back to Upload for the same file; changing packing options does not reread the CSV or repeat Scryfall lookups. After a successful run, Output remains available if you change the file or settings; it shows the previous plan until you rebuild it. A failed rebuild preserves that previous plan. If every card is unmatched, Output confirms that no boxes were created and links back to Upload for the current file.
+
+The parser accepts only the CSV. It returns two lists: normalized individual matched cards and the original unmatched CSV rows. Packing receives the matched list and owns grouping and packing options:
+
+```ts
+const { matched, unmatched } = await parseInventory(file);
+const boxes = packInventoryCards(matched, boxCapacity, packingOptions);
+```
 
 The app will:
 

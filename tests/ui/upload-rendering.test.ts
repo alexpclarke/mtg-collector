@@ -76,7 +76,6 @@ test("given unmatched review data when rendered then the table is visible only o
     uploadReview: {
       unmatchedCount: 3,
       unmatchedCards: [{ name: "Unknown", edition: "Unknown", language: "English", code: "", reason: "Missing edition code", count: 3, collectorNumber: "9", scryfallId: "card-id" }],
-      resolutionSummary: "Resolved 0 review cards",
     },
     reviewOpen: true,
     buildScryfallCardUrl: () => "https://scryfall.com/card/card-id",

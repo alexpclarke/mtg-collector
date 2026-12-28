@@ -8,7 +8,7 @@ import { normalizeInventorySet, normalizeSetName } from "./sets.ts";
 import { Language } from "./language.ts";
 import { FOREIGN_BOX_LABEL } from "./constants.ts";
 
-export type InventoryRow = Record<string, string>;
+export type InventoryRow = Record<string, string | undefined>;
 
 export interface InventoryCard {
   name: string;
@@ -29,6 +29,17 @@ export interface InventorySetMetadata {
   releasedAt: string | null;
   setType: string;
   hasParentSet: boolean;
+  root?: { code: string; name: string; setType: string };
+}
+
+export interface MatchedInventoryCard {
+  name: string;
+  count: number;
+  collectorNumber: string;
+  foil: boolean;
+  scryfallId: string | null;
+  language: string;
+  set: InventorySetMetadata;
 }
 
 export interface InventorySet extends InventorySetMetadata {
@@ -53,6 +64,7 @@ export interface InventoryCardMatch {
   card: InventoryCard;
   set: InventorySetMetadata | null;
   edition: string;
+  rowIndex: number;
 }
 
 export interface InventoryMatches {
@@ -70,6 +82,13 @@ export interface InventoryGroupingResult {
   unmatchedCards: UnmatchedInventoryCard[];
   matchedCount: number;
   unmatchedCount: number;
+}
+
+export interface InventoryPackingOptions {
+  firstBoxStartYear?: number | null;
+  packingStrategy?: "optimized" | "chronological";
+  separateForeignLanguage?: boolean;
+  nativeLanguage?: string;
 }
 
 const FOREIGN_LANGUAGE_ENGLISH = "English";
@@ -222,13 +241,18 @@ export function finalizeCardList(entry) {
   delete entry.cardMap;
 }
 
+export function inventoryQuantity(row: InventoryRow): number {
+  const raw = String(row["Tradelist Count"] || "").trim();
+  const quantity = raw ? Number(raw) : 0;
+  return Number.isFinite(quantity) && quantity > 0 ? quantity : 0;
+}
+
 // Normalizes inventory and set metadata without applying packing options.
 export function matchRows(rows: InventoryRow[], mappings): InventoryMatches {
   const matches: InventoryCardMatch[] = [];
-  for (const row of rows) {
-    const tradelistCountRaw = String(row["Tradelist Count"] || "").trim();
-    const count = tradelistCountRaw ? Number(tradelistCountRaw) : 0;
-    if (!Number.isFinite(count) || count <= 0) continue;
+  for (const [rowIndex, row] of rows.entries()) {
+    const count = inventoryQuantity(row);
+    if (!count) continue;
 
     const cardName = String(row.Name || "").trim();
     const editionCodeRaw = String(row["Edition Code"] || "").trim();
@@ -250,7 +274,7 @@ export function matchRows(rows: InventoryRow[], mappings): InventoryMatches {
     };
 
     if (!editionCodeRaw) {
-      matches.push({ card, set: null, edition: editionNameRaw });
+      matches.push({ card, set: null, edition: editionNameRaw, rowIndex });
       continue;
     }
 
@@ -280,6 +304,11 @@ export function matchRows(rows: InventoryRow[], mappings): InventoryMatches {
     card.setCode = formatSetCode(code);
     card.setName = name;
     card.setReleasedAt = releasedAt;
+    if (!card.name) card.name = "(unknown card)";
+    const setType = meta.setType || "";
+    const root = meta.hasParentSet && mappings.parentCodeByAlias && mappings.metaByCode && mappings.setNameByCode
+      ? resolveRootSet({ code, name, setType }, mappings)
+      : undefined;
     matches.push({
       card,
       set: {
@@ -287,10 +316,12 @@ export function matchRows(rows: InventoryRow[], mappings): InventoryMatches {
         name,
         year: releaseYear || null,
         releasedAt,
-        setType: meta.setType || "",
+        setType,
         hasParentSet: Boolean(meta.hasParentSet),
+        ...(root ? { root } : {}),
       },
       edition: editionNameRaw,
+      rowIndex,
     });
   }
 
@@ -360,7 +391,12 @@ export function groupInventory(matches: InventoryMatches, options: InventoryGrou
 
     const key = `${set.code}|${set.year}`;
     const existing = grouped.get(key) || {
-      ...set,
+      code: set.code,
+      name: set.name,
+      year: set.year,
+      releasedAt: set.releasedAt,
+      setType: set.setType,
+      hasParentSet: set.hasParentSet,
       count: 0,
     };
     existing.count += card.count;
@@ -406,6 +442,34 @@ export function parseRows(rows, mappings, separateForeignLanguage = true, native
     missingEditionList: grouped.unmatchedCards,
     missingEditionTotal: grouped.unmatchedCount,
   };
+}
+
+export function packInventoryCards(cards: MatchedInventoryCard[], boxCapacity: number, options: InventoryPackingOptions = {}) {
+  const mappings: {
+    parentCodeByAlias: Record<string, string>;
+    setNameByCode: Record<string, string>;
+    metaByCode: Record<string, { setType: string }>;
+  } = { parentCodeByAlias: {}, setNameByCode: {}, metaByCode: {} };
+  const matches: InventoryMatches = { rows: [] };
+
+  for (const { set, ...card } of cards) {
+    const root = set.root || { code: set.code, name: set.name, setType: set.setType };
+    mappings.parentCodeByAlias[set.code] = root.code;
+    mappings.parentCodeByAlias[root.code] = root.code;
+    mappings.setNameByCode[set.code] = set.name;
+    mappings.setNameByCode[root.code] = root.name;
+    mappings.metaByCode[set.code] = { setType: set.setType };
+    mappings.metaByCode[root.code] = { setType: root.setType };
+    matches.rows.push({
+      card: { ...card, setCode: formatSetCode(set.code), setName: set.name, setReleasedAt: set.releasedAt },
+      set,
+      edition: set.name,
+      rowIndex: matches.rows.length,
+    });
+  }
+
+  const grouped = groupInventory(matches, options);
+  return packSetsIntoBoxes(grouped.packable, boxCapacity, { ...options, mappings });
 }
 
 // Arranges parsed sets into labelled boxes respecting boxCapacity.

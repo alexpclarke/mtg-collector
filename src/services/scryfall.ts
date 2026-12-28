@@ -124,7 +124,10 @@ let cardIndexPromise = null;
 // Subsequent calls return the same in-flight or resolved promise.
 function loadCardIndex() {
   if (!cardIndexPromise) {
-    cardIndexPromise = fetchCompressedJson("./data/cards.json.gz");
+    cardIndexPromise = fetchCompressedJson("./data/cards.json.gz").catch((error) => {
+      cardIndexPromise = null;
+      throw error;
+    });
   }
   return cardIndexPromise;
 }
