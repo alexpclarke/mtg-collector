@@ -7,8 +7,6 @@
 export function resetRunOutputRefs(refs, { preserveOutput = false } = {}) {
   if (!preserveOutput) {
     refs.boxes.value = [];
-    refs.missingEditionList.value = [];
-    refs.missingEditionTotal.value = 0;
   }
   refs.selectedBoxIndex.value = null;
   refs.selectedSetInfo.value = null;
@@ -19,6 +17,69 @@ export function canNavigateWorkflowStep(step, hasFile, hasPlan) {
   if (step === 1) return true;
   if (step === 2) return hasFile;
   return step === 3 && hasPlan;
+}
+
+export type UploadMatchingState<Result> =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "ready"; result: Result }
+  | { status: "error"; message: string };
+
+export function createUploadMatching<Input, Result>(
+  match: (_input: Input) => Promise<Result>,
+  publish: (_state: UploadMatchingState<Result>) => void,
+) {
+  let currentInput: Input | null = null;
+  let request = 0;
+
+  async function start(input: Input, currentRequest: number) {
+    publish({ status: "loading" });
+    try {
+      const result = await match(input);
+      if (request === currentRequest) publish({ status: "ready", result });
+    } catch (error) {
+      if (request === currentRequest) publish({ status: "error", message: toRunErrorMessage(error) });
+    }
+  }
+
+  return {
+    select(input: Input | null): Promise<void> {
+      currentInput = input;
+      const currentRequest = ++request;
+      if (input === null) {
+        publish({ status: "idle" });
+        return Promise.resolve();
+      }
+      return start(input, currentRequest);
+    },
+    retry(): Promise<void> {
+      if (currentInput === null) return Promise.resolve();
+      return start(currentInput, ++request);
+    },
+  };
+}
+
+export function createInventoryMatchCache<Result>() {
+  let current: { key: string; promise: Promise<Result> } | null = null;
+
+  return {
+    clear() {
+      current = null;
+    },
+    get(key: string, match: () => Promise<Result>): Promise<Result> {
+      if (current?.key === key) return current.promise;
+
+      const entry = {
+        key,
+        promise: match().catch((error: unknown) => {
+          if (current === entry) current = null;
+          throw error;
+        }),
+      };
+      current = entry;
+      return entry.promise;
+    },
+  };
 }
 
 export function workflowStepState(step, currentStep, hasFile, hasPlan) {

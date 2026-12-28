@@ -89,6 +89,29 @@ test("given the upload control when keyboard focused then its visible drop zone 
   assert.match(template, /v-if="file" type="button" class="cds--btn cds--btn--ghost upload-clear" @click="clearFile"/);
 });
 
+test("given Upload when a file is selected then matching starts automatically and gating, errors, and retry are exposed", () => {
+  const template = readFileSync("src/main.ts", "utf8");
+  const run = template.slice(template.indexOf("async function run()"), template.indexOf("return {", template.indexOf("async function run()")));
+
+  assert.match(template, /function selectFile\(nextFile\) \{[\s\S]*?void uploadMatching\.select\(nextFile\)/);
+  assert.match(template, /function onFileChange\(event\) \{\s*selectFile\(event\.target\.files/);
+  assert.match(template, /function onFileDrop\(event\) \{[\s\S]*?selectFile\(event\.dataTransfer/);
+  assert.match(template, /:disabled="loading \|\| uploadMatchState\.status !== 'ready'"/);
+  assert.match(template, /v-if="uploadMatchState\.status === 'error'"[\s\S]*?title="Could not match inventory"[\s\S]*?role="alert"/);
+  assert.match(template, /@click="retryUploadMatching">Retry matching/);
+  assert.doesNotMatch(run, /inventoryMatchCache\.get|parseInventory\(/);
+});
+
+test("given Upload when matching finishes then it shows quantities and warns that unmatched cards will not be packed", () => {
+  const template = readFileSync("src/main.ts", "utf8");
+
+  assert.match(template, /<dl v-if="uploadReview" class="upload-counts">/);
+  assert.match(template, /Matched cards[\s\S]*?uploadReview\.matchedCount\.toLocaleString\(\)/);
+  assert.match(template, /Unmatched cards[\s\S]*?uploadReview\.unmatchedCount\.toLocaleString\(\)/);
+  assert.match(template, /v-if="uploadReview\?\.unmatchedCount"[\s\S]*?class="upload-warning"[\s\S]*?kind="warning"[\s\S]*?title="Unmatched cards will be excluded"/);
+  assert.match(css, /\.upload-counts \{\s*display: flex;/);
+});
+
 test("given Options when rendered then all settings are in one list and their labels include checkbox guidance", () => {
   const template = readFileSync("src/main.ts", "utf8");
   const options = template.slice(template.indexOf('id="options-heading"'), template.indexOf('class="controls-secondary"', template.indexOf('id="options-heading"')));
@@ -96,12 +119,13 @@ test("given Options when rendered then all settings are in one list and their la
   assert.equal((options.match(/<fieldset/g) ?? []).length, 1);
   assert.match(options, /<legend class="cds--visually-hidden">Packing options<\/legend>/);
   assert.match(options, /<ul class="options-list cds--layer-two">/);
-  assert.equal((options.match(/<li>/g) ?? []).length, 6);
-  assert.equal((options.match(/class="cds--visually-hidden"/g) ?? []).length, 4);
-  assert.equal((options.match(/class="option-checkbox-tile"/g) ?? []).length, 3);
-  assert.equal((options.match(/class="option-checkbox-state"/g) ?? []).length, 3);
+  assert.equal((options.match(/<li>/g) ?? []).length, 5);
+  assert.equal((options.match(/class="cds--visually-hidden"/g) ?? []).length, 3);
+  assert.equal((options.match(/class="option-checkbox-tile"/g) ?? []).length, 2);
+  assert.equal((options.match(/class="option-checkbox-state"/g) ?? []).length, 2);
   assert.match(options, /<cds-number-input[\s\S]*label="Box capacity"/);
   assert.doesNotMatch(options, /helper-text=/);
+  assert.doesNotMatch(options, /resolve-scryfall/);
   assert.match(css, /\.cds--layer-two \{/);
 });
 
@@ -115,8 +139,8 @@ test("given Options tiles when rendered then each has a labeled information togg
   const template = readFileSync("src/main.ts", "utf8");
   const options = template.slice(template.indexOf('id="options-heading"'), template.indexOf('class="controls-secondary"', template.indexOf('id="options-heading"')));
 
-  assert.equal((options.match(/<OptionHelp /g) ?? []).length, 6);
-  assert.equal((options.match(/label="More about /g) ?? []).length, 6);
+  assert.equal((options.match(/<OptionHelp /g) ?? []).length, 5);
+  assert.equal((options.match(/label="More about /g) ?? []).length, 5);
   assert.match(options, /id="box-capacity-help" label="More about box capacity"/);
   assert.match(options, /:text="optionDescriptions\['box-capacity'\]"/);
   assert.match(css, /\.option-help \{\s*position: absolute;\s*inset-block-start: 0\.5rem;\s*inset-inline-end: 0\.5rem;/);
@@ -153,9 +177,22 @@ test("given Output when rendered then summary tiles are removed while the box br
   assert.match(css, /\.codes \{[\s\S]*?padding: 0\.75rem;/);
 });
 
-test("given Output review rows when rendered then the table scrolls inside a labeled region and linked names are native anchors", () => {
+test("given an all-unmatched plan when rendered then Output explains the empty result and links to the current Upload review", () => {
   const template = readFileSync("src/main.ts", "utf8");
 
+  assert.match(template, /activePlanHasOnlyUnmatched\.value = matching\.matched\.length === 0 && matching\.unmatched\.length > 0/);
+  assert.match(template, /v-if="activePlanHasOnlyUnmatched"[\s\S]*?All cards in this inventory were unmatched and excluded from boxes/);
+  assert.match(template, /v-if="hasCurrentPlan"[\s\S]*?@click="navigateToStep\(1\)">Review unmatched cards on Upload/);
+  assert.match(template, /v-else class="cds--type-body-long-01">No boxes were created from this inventory/);
+});
+
+test("given Upload review rows when rendered then the table is open by default, scrolls inside a labeled region, and linked names are native anchors", () => {
+  const template = readFileSync("src/main.ts", "utf8");
+
+  assert.match(template, /const reviewOpen = ref\(true\)/);
+  assert.match(template, /v-if="currentStep === 1 && uploadReview\?\.unmatchedCards\.length"/);
+  assert.doesNotMatch(template, /v-if="currentStep === 3 &&/);
+  assert.match(template, /v-for="m in uploadReview\.unmatchedCards"/);
   assert.match(template, /aria-controls="review-list-content"/);
   assert.match(template, /class="missing-table-scroll" role="region" aria-label="Unmatched cards table" :tabindex="reviewOpen \? 0 : -1"/);
   assert.match(template, /<component :is="m\.scryfallId \? 'a' : 'span'"[\s\S]*:target="m\.scryfallId \? '_blank' : undefined"[\s\S]*@click\.stop/);

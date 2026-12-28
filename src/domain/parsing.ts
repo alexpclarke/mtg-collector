@@ -8,6 +8,89 @@ import { normalizeInventorySet, normalizeSetName } from "./sets.ts";
 import { Language } from "./language.ts";
 import { FOREIGN_BOX_LABEL } from "./constants.ts";
 
+export type InventoryRow = Record<string, string | undefined>;
+
+export interface InventoryCard {
+  name: string;
+  count: number;
+  collectorNumber: string;
+  foil: boolean;
+  scryfallId: string | null;
+  setCode: string;
+  setName: string;
+  setReleasedAt: string | null;
+  language: string;
+}
+
+export interface InventorySetMetadata {
+  code: string;
+  name: string;
+  year: number | null;
+  releasedAt: string | null;
+  setType: string;
+  hasParentSet: boolean;
+  root?: { code: string; name: string; setType: string };
+}
+
+export interface MatchedInventoryCard {
+  name: string;
+  count: number;
+  collectorNumber: string;
+  foil: boolean;
+  scryfallId: string | null;
+  language: string;
+  set: InventorySetMetadata;
+}
+
+export interface InventorySet extends InventorySetMetadata {
+  count: number;
+  cards: InventoryCard[];
+  language?: string;
+  codes?: string[];
+}
+
+export interface UnmatchedInventoryCard {
+  name: string;
+  edition: string;
+  language: string;
+  code: string;
+  collectorNumber: string;
+  reason: string;
+  count: number;
+  scryfallId: string | null;
+}
+
+export interface InventoryCardMatch {
+  card: InventoryCard;
+  set: InventorySetMetadata | null;
+  edition: string;
+  rowIndex: number;
+}
+
+export interface InventoryMatches {
+  rows: InventoryCardMatch[];
+}
+
+export interface InventoryGroupingOptions {
+  separateForeignLanguage?: boolean;
+  nativeLanguage?: string;
+}
+
+export interface InventoryGroupingResult {
+  packable: InventorySet[];
+  matchedCards: InventoryCard[];
+  unmatchedCards: UnmatchedInventoryCard[];
+  matchedCount: number;
+  unmatchedCount: number;
+}
+
+export interface InventoryPackingOptions {
+  firstBoxStartYear?: number | null;
+  packingStrategy?: "optimized" | "chronological";
+  separateForeignLanguage?: boolean;
+  nativeLanguage?: string;
+}
+
 const FOREIGN_LANGUAGE_ENGLISH = "English";
 const SPECIAL_BOX_LABEL = "misc.";
 const SPECIAL_BOX_CODES = ["sld"];
@@ -158,42 +241,40 @@ export function finalizeCardList(entry) {
   delete entry.cardMap;
 }
 
-// Core CSV parsing function. Iterates every row and:
-//   - Skips rows with no tradelist count
-//   - Routes missing-edition-code rows to the review list
-//   - Resolves edition codes to canonical set codes via Scryfall mappings
-//   - Groups foreign-language cards into per-language foreign entries
-//   - Routes unresolvable sets (no year) to the review list
-//   - Accumulates all remaining rows into grouped set entries
-// Returns { packable, missingEditionList, missingEditionTotal }.
-export function parseRows(rows, mappings, separateForeignLanguage = true, nativeLanguage = FOREIGN_LANGUAGE_ENGLISH) {
-  const grouped = new Map();
-  const yearsPerCode = new Map();
-  const foreign = new Map();
-  const missingEditionCards = new Map();
-  const unresolvedSetCards = new Map();
+export function inventoryQuantity(row: InventoryRow): number {
+  const raw = String(row["Tradelist Count"] || "").trim();
+  const quantity = raw ? Number(raw) : 0;
+  return Number.isFinite(quantity) && quantity > 0 ? quantity : 0;
+}
 
-  for (const row of rows) {
-    const tradelistCountRaw = String(row["Tradelist Count"] || "").trim();
-    const count = tradelistCountRaw ? Number(tradelistCountRaw) : 0;
-    if (!Number.isFinite(count) || count <= 0) continue;
+// Normalizes inventory and set metadata without applying packing options.
+export function matchRows(rows: InventoryRow[], mappings): InventoryMatches {
+  const matches: InventoryCardMatch[] = [];
+  for (const [rowIndex, row] of rows.entries()) {
+    const count = inventoryQuantity(row);
+    if (!count) continue;
 
     const cardName = String(row.Name || "").trim();
     const editionCodeRaw = String(row["Edition Code"] || "").trim();
     const editionNameRaw = String(row.Edition || "").trim();
-    const language = String(row.Language || "").trim() || nativeLanguage;
+    const language = String(row.Language || "").trim();
     const collectorNumber = String(row["Card Number"] || "").trim();
     const scryfallId = String(row["Scryfall ID"] || "").trim() || null;
+    const foil = Boolean(String(row.Foil || "").trim());
+    const card: InventoryCard = {
+      name: cardName,
+      count,
+      collectorNumber,
+      foil,
+      scryfallId,
+      setCode: "",
+      setName: "",
+      setReleasedAt: null,
+      language,
+    };
 
     if (!editionCodeRaw) {
-      const key = `${cardName}|${editionNameRaw}|${language}`;
-      const prev = missingEditionCards.get(key) || { count: 0, collectorNumber: "", scryfallId: null };
-      prev.count += count;
-      if (!prev.collectorNumber || compareCollectorNumbers(collectorNumber, prev.collectorNumber) < 0) {
-        prev.collectorNumber = collectorNumber;
-      }
-      if (!prev.scryfallId) prev.scryfallId = scryfallId;
-      missingEditionCards.set(key, prev);
+      matches.push({ card, set: null, edition: editionNameRaw, rowIndex });
       continue;
     }
 
@@ -220,7 +301,65 @@ export function parseRows(rows, mappings, separateForeignLanguage = true, native
       (releaseYear ? `${String(releaseYear).padStart(4, "0")}-12-31` : null);
 
     const meta = mappings.metaByCode[code] || nameMatch || { setType: "", hasParentSet: false };
+    card.setCode = formatSetCode(code);
+    card.setName = name;
+    card.setReleasedAt = releasedAt;
+    if (!card.name) card.name = "(unknown card)";
+    const setType = meta.setType || "";
+    const root = meta.hasParentSet && mappings.parentCodeByAlias && mappings.metaByCode && mappings.setNameByCode
+      ? resolveRootSet({ code, name, setType }, mappings)
+      : undefined;
+    matches.push({
+      card,
+      set: {
+        code,
+        name,
+        year: releaseYear || null,
+        releasedAt,
+        setType,
+        hasParentSet: Boolean(meta.hasParentSet),
+        ...(root ? { root } : {}),
+      },
+      edition: editionNameRaw,
+      rowIndex,
+    });
+  }
 
+  return { rows: matches };
+}
+
+// Groups already-matched rows without rereading the CSV or resolving Scryfall IDs.
+export function groupInventory(matches: InventoryMatches, options: InventoryGroupingOptions = {}): InventoryGroupingResult {
+  const separateForeignLanguage = options.separateForeignLanguage ?? true;
+  const nativeLanguage = options.nativeLanguage ?? FOREIGN_LANGUAGE_ENGLISH;
+  const grouped = new Map();
+  const yearsPerCode = new Map();
+  const foreign = new Map();
+  const unmatched = new Map<string, UnmatchedInventoryCard>();
+
+  function addUnmatched(match: InventoryCardMatch, reason: string) {
+    const { card, set } = match;
+    const language = card.language || nativeLanguage;
+    const code = set ? formatSetCode(set.code) : "";
+    const edition = match.edition || (set?.name ?? "");
+    const key = JSON.stringify([card.name, edition, code, language, reason]);
+    const existing = unmatched.get(key) || { name: card.name, edition, language, code, collectorNumber: "", reason, count: 0, scryfallId: null };
+    existing.count += card.count;
+    if (!existing.collectorNumber || compareCollectorNumbers(card.collectorNumber, existing.collectorNumber) < 0) {
+      existing.collectorNumber = card.collectorNumber;
+    }
+    if (!existing.scryfallId) existing.scryfallId = card.scryfallId;
+    unmatched.set(key, existing);
+  }
+
+  for (const match of matches.rows) {
+    const { card, set } = match;
+    if (!set) {
+      addUnmatched(match, "Missing edition code");
+      continue;
+    }
+
+    const language = card.language || nativeLanguage;
     if (separateForeignLanguage && language !== nativeLanguage) {
       const key = language;
       const existing = foreign.get(key) || {
@@ -234,47 +373,38 @@ export function parseRows(rows, mappings, separateForeignLanguage = true, native
         hasParentSet: false,
         codes: [],
       };
-      existing.count += count;
-      existing.codes.push(formatSetCode(code));
-      const foil = Boolean(String(row["Foil"] || "").trim());
-      addCardToEntry(existing, cardName, count, collectorNumber, foil, scryfallId, formatSetCode(code), name, releasedAt, language);
+      existing.count += card.count;
+      existing.codes.push(formatSetCode(set.code));
+      addCardToEntry(existing, card.name, card.count, card.collectorNumber, card.foil, card.scryfallId, card.setCode, card.setName, card.setReleasedAt, language);
       foreign.set(key, existing);
       continue;
     }
 
-    if (!releaseYear) {
-      const key = `${cardName}|${editionNameRaw || name}|${formatSetCode(code)}|${language}`;
-      const prev = unresolvedSetCards.get(key) || { count: 0, collectorNumber: "", scryfallId: null };
-      prev.count += count;
-      if (!prev.collectorNumber || compareCollectorNumbers(collectorNumber, prev.collectorNumber) < 0) {
-        prev.collectorNumber = collectorNumber;
-      }
-      if (!prev.scryfallId) prev.scryfallId = scryfallId;
-      unresolvedSetCards.set(key, prev);
+    if (!set.year) {
+      addUnmatched(match, "Unresolved set metadata");
       continue;
     }
 
-    const yset = yearsPerCode.get(code) || new Set();
-    yset.add(releaseYear);
-    yearsPerCode.set(code, yset);
+    const yset = yearsPerCode.get(set.code) || new Set();
+    yset.add(set.year);
+    yearsPerCode.set(set.code, yset);
 
-    const key = `${code}|${releaseYear}`;
+    const key = `${set.code}|${set.year}`;
     const existing = grouped.get(key) || {
-      code,
-      name,
+      code: set.code,
+      name: set.name,
+      year: set.year,
+      releasedAt: set.releasedAt,
+      setType: set.setType,
+      hasParentSet: set.hasParentSet,
       count: 0,
-      year: releaseYear,
-      releasedAt,
-      setType: meta.setType,
-      hasParentSet: meta.hasParentSet,
     };
-    existing.count += count;
-    const foil = Boolean(String(row["Foil"] || "").trim());
-    addCardToEntry(existing, cardName, count, collectorNumber, foil, scryfallId, formatSetCode(code), name, releasedAt, language);
+    existing.count += card.count;
+    addCardToEntry(existing, card.name, card.count, card.collectorNumber, card.foil, card.scryfallId, card.setCode, card.setName, card.setReleasedAt, language);
     grouped.set(key, existing);
   }
 
-  const packable = [];
+  const packable: InventorySet[] = [];
 
   [...grouped.values()]
     .sort((a, b) => a.code.localeCompare(b.code) || a.year - b.year)
@@ -294,43 +424,52 @@ export function parseRows(rows, mappings, separateForeignLanguage = true, native
       packable.push(s);
     });
 
-  const missingCodeList = [...missingEditionCards.entries()]
-    .map(([k, data]) => {
-      const [name, edition, language] = k.split("|");
-      return {
-        name,
-        edition,
-        language,
-        code: "",
-        collectorNumber: data.collectorNumber,
-        reason: "Missing edition code",
-        count: data.count,
-        scryfallId: data.scryfallId,
-      };
-    });
-
-  const unresolvedSetList = [...unresolvedSetCards.entries()]
-    .map(([k, data]) => {
-      const [name, edition, code, language] = k.split("|");
-      return {
-        name,
-        edition,
-        language,
-        code,
-        collectorNumber: data.collectorNumber,
-        reason: "Unresolved set metadata",
-        count: data.count,
-        scryfallId: data.scryfallId,
-      };
-    });
-
-  const missingEditionList = sortNeedsReviewRows([...missingCodeList, ...unresolvedSetList]);
-
+  const matchedCards = packable.flatMap((set) => set.cards);
+  const unmatchedCards = sortNeedsReviewRows([...unmatched.values()]);
   return {
     packable,
-    missingEditionList,
-    missingEditionTotal: missingEditionList.reduce((acc, x) => acc + x.count, 0),
+    matchedCards,
+    unmatchedCards,
+    matchedCount: matchedCards.reduce((total, card) => total + card.count, 0),
+    unmatchedCount: unmatchedCards.reduce((total, card) => total + card.count, 0),
   };
+}
+
+export function parseRows(rows, mappings, separateForeignLanguage = true, nativeLanguage = FOREIGN_LANGUAGE_ENGLISH) {
+  const grouped = groupInventory(matchRows(rows, mappings), { separateForeignLanguage, nativeLanguage });
+  return {
+    packable: grouped.packable,
+    missingEditionList: grouped.unmatchedCards,
+    missingEditionTotal: grouped.unmatchedCount,
+  };
+}
+
+export function packInventoryCards(cards: MatchedInventoryCard[], boxCapacity: number, options: InventoryPackingOptions = {}) {
+  const mappings: {
+    parentCodeByAlias: Record<string, string>;
+    setNameByCode: Record<string, string>;
+    metaByCode: Record<string, { setType: string }>;
+  } = { parentCodeByAlias: {}, setNameByCode: {}, metaByCode: {} };
+  const matches: InventoryMatches = { rows: [] };
+
+  for (const { set, ...card } of cards) {
+    const root = set.root || { code: set.code, name: set.name, setType: set.setType };
+    mappings.parentCodeByAlias[set.code] = root.code;
+    mappings.parentCodeByAlias[root.code] = root.code;
+    mappings.setNameByCode[set.code] = set.name;
+    mappings.setNameByCode[root.code] = root.name;
+    mappings.metaByCode[set.code] = { setType: set.setType };
+    mappings.metaByCode[root.code] = { setType: root.setType };
+    matches.rows.push({
+      card: { ...card, setCode: formatSetCode(set.code), setName: set.name, setReleasedAt: set.releasedAt },
+      set,
+      edition: set.name,
+      rowIndex: matches.rows.length,
+    });
+  }
+
+  const grouped = groupInventory(matches, options);
+  return packSetsIntoBoxes(grouped.packable, boxCapacity, { ...options, mappings });
 }
 
 // Arranges parsed sets into labelled boxes respecting boxCapacity.
