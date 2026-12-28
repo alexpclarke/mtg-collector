@@ -17,7 +17,6 @@ A browser-based Vue app for packing MTG inventory CSV data into box groups, with
 - `src/main.ts` - App composition and Vue template
 - `src/domain/` - Pure business logic (parsing, packing, sorting, sets, language)
 - `src/services/scryfall.ts` - Scryfall fetch/cache helpers
-- `src/ui/settings/` - Advanced settings definitions and `useSettings` composable
 - `src/ui/run-state.ts` - Run/reset failure-state helpers
 - `src/ui/styles.scss` - App styles source (Sass)
 - `scripts/build.js` - Scryfall data sync script (`public/data/` output)

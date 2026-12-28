@@ -476,10 +476,6 @@ const app = createApp({
             <div class="brand-caption cds--type-label-01">COLLECTION WORKSPACE</div>
           </div>
         </div>
-        <div class="privacy-chip cds--tag cds--tag--green">
-          <span class="privacy-dot" aria-hidden="true"></span>
-          Your collection stays local
-        </div>
       </header>
 
       <section class="hero-intro cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16">
@@ -838,14 +834,12 @@ const app = createApp({
           </li>
         </ul>
       </section>
-
       </div>
 
       <div class="app-footer-note cds--type-helper-text-01 cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16">
         <span>Powered by GitroHub</span>
         <template v-if="dataTimestamp"><br><span>Data last updated {{ dataTimestamp }}</span></template>
       </div>
-
       </div>
 
       <div
