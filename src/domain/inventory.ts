@@ -26,9 +26,7 @@ export interface ScryfallResolution {
   language?: string;
 }
 
-export interface InventoryMatchingOptions extends InventoryGroupingOptions {
-  resolveScryfall?: boolean;
-}
+export type InventoryMatchingOptions = InventoryGroupingOptions;
 
 export interface InventoryMatchingServices {
   loadSets: () => Promise<{ sets: ScryfallSet[] }>;
@@ -117,7 +115,6 @@ export async function matchInventory(
 ): Promise<InventoryMatchingResult> {
   const separateForeignLanguage = options.separateForeignLanguage ?? true;
   const nativeLanguage = options.nativeLanguage ?? Language.English.name;
-  const resolveScryfall = options.resolveScryfall ?? true;
   const [{ sets }, rows] = await Promise.all([services.loadSets(), readInventoryCsv(input)]);
   const mappings = buildSetMappings(sets);
   const initialMatches = matchRows(rows, mappings);
@@ -130,7 +127,7 @@ export async function matchInventory(
     .map((row) => String(row["Scryfall ID"] || "").trim())
     .filter(Boolean);
 
-  if (resolveScryfall && identifiers.length) {
+  if (identifiers.length) {
     const resolution = await services.resolveIdentifiers(identifiers);
     unresolvedIdentifiers = resolution.unresolvedIdentifiers;
     if (Object.keys(resolution.resolvedByIdentifier).length) {

@@ -118,9 +118,9 @@ npm run sync:data
 ## Usage
 
 1. Open the app.
-2. Choose an inventory CSV file. Matching starts automatically; wait for it to finish before continuing. If matching fails, retry or choose another file.
+2. Choose an inventory CSV file. Matching starts automatically; wait for it to finish before continuing. Upload shows matched and unmatched card counts plus details for unmatched cards. If matching fails, retry or choose another file.
 3. Continue to Options and set box capacity.
-4. Click Build packing plan.
+4. Click Build packing plan. Unmatched cards are excluded from boxes.
 
 The step navigation lets you return to Upload or Options. After a successful run, Output remains available if you change the file or settings; it shows the previous plan until you rebuild it. A failed rebuild preserves that previous plan.
 
@@ -128,8 +128,8 @@ The app will:
 
 - Parse CSV rows
 - Fetch/cache Scryfall set metadata in browser localStorage
-- Attempt Scryfall ID-based resolution for review rows
-- Produce packed boxes and a Needs Review list
+- Always attempt Scryfall ID-based resolution
+- Produce packed boxes and show unmatched cards on Upload
 
 ## Notes
 

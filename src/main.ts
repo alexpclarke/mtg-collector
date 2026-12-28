@@ -41,8 +41,6 @@ const app = createApp({
     const statusMessage = ref("");
     const isFileDragOver = ref(false);
     const boxes = ref([]);
-    const missingEditionList = ref([]);
-    const missingEditionTotal = ref(0);
     const hoveredSegment = ref(null);
     const hoverPosition = ref({ x: 0, y: 0 });
     const segmentTooltip = createSegmentTooltipVisibility(() => { hoveredSegment.value = null; });
@@ -57,7 +55,6 @@ const app = createApp({
     });
     const selectedBoxIndex = ref(null);
     const selectedSetInfo = ref(null);
-    const resolutionSummary = ref("");
     const dataTimestamp = ref("");
 
     // Fetch the data timestamp eagerly on page load via a HEAD request so it
@@ -75,7 +72,6 @@ const app = createApp({
       "box-capacity": 1100,
       "separate-foreign": true,
       "native-language": Language.English.name,
-      "resolve-scryfall": true,
     };
     const settingIds = Object.keys(defaultSettings);
     const settingRefs = reactive({ ...defaultSettings });
@@ -89,7 +85,6 @@ const app = createApp({
       "box-capacity": "Minimum: 1 card. Default: 1100.",
       "separate-foreign": "When enabled, non-native cards go into dedicated Foreign boxes; otherwise, they stay with their sets.",
       "native-language": "When foreign cards are separated, cards in this language are considered native.",
-      "resolve-scryfall": "Use Scryfall to resolve collector numbers; otherwise, keep the CSV values as-is.",
     };
 
     // Returns a cheap identity string for a File object using its stable
@@ -101,15 +96,11 @@ const app = createApp({
 
     const inventoryMatchCache = createInventoryMatchCache<InventoryMatchingResult>();
     const uploadMatching = createUploadMatching<File, InventoryMatchingResult>((input) => {
-      const resolveScryfall = settingRefs["resolve-scryfall"];
       const groupingOptions = {
         separateForeignLanguage: settingRefs["separate-foreign"],
         nativeLanguage: settingRefs["native-language"],
       };
-      return inventoryMatchCache.get(fileFingerprint(input), resolveScryfall, () => matchInventory(input, {
-        ...groupingOptions,
-        resolveScryfall,
-      }, {
+      return inventoryMatchCache.get(fileFingerprint(input), () => matchInventory(input, groupingOptions, {
         loadSets: loadScryfallSets,
         resolveIdentifiers: resolveCardsByIdentifier,
         applyResolution: applyResolutionToInventoryRows,
@@ -117,13 +108,8 @@ const app = createApp({
     }, (state) => {
       uploadMatchState.value = state;
     });
-    watch(() => settingRefs["resolve-scryfall"], () => {
-      if (!file.value) return;
-      inventoryMatchCache.clear();
-      void uploadMatching.retry();
-    });
 
-    const reviewOpen = ref(false);
+    const reviewOpen = ref(true);
     const boxModalEl = ref(null);
     const setModalEl = ref(null);
     const stepHeading = ref(null);
@@ -164,6 +150,14 @@ const app = createApp({
       if (uploadMatchState.value.status === "ready") return "Matching complete. Ready to continue.";
       if (uploadMatchState.value.status === "error") return "Matching failed. Retry or choose another file.";
       return "or choose a file from your computer";
+    });
+
+    const uploadReview = computed(() => {
+      if (uploadMatchState.value.status !== "ready") return null;
+      return groupMatchedInventory(uploadMatchState.value.result, {
+        separateForeignLanguage: settingRefs["separate-foreign"],
+        nativeLanguage: settingRefs["native-language"],
+      });
     });
 
     function normalizeBoxCapacity() {
@@ -216,6 +210,7 @@ const app = createApp({
     function selectFile(nextFile) {
       file.value = nextFile;
       error.value = "";
+      reviewOpen.value = true;
       inventoryMatchCache.clear();
       void uploadMatching.select(nextFile);
     }
@@ -322,7 +317,6 @@ const app = createApp({
     async function run() {
       error.value = "";
       statusMessage.value = "";
-      resolutionSummary.value = "";
       if (!file.value) {
         error.value = "Choose a CSV file first.";
         return;
@@ -339,8 +333,6 @@ const app = createApp({
       segmentTooltip.reset();
       resetRunOutputRefs({
         boxes,
-        missingEditionList,
-        missingEditionTotal,
         selectedBoxIndex,
         selectedSetInfo,
         hoveredSegment,
@@ -373,9 +365,6 @@ const app = createApp({
         selectedBoxIndex.value = null;
         activeFile.value = file.value;
         activeSettings.value = { ...settingRefs };
-        missingEditionList.value = parsed.unmatchedCards;
-        missingEditionTotal.value = parsed.unmatchedCount;
-        resolutionSummary.value = parsed.resolutionSummary;
         currentStep.value = 3;
         statusMessage.value = "Packing plan ready.";
         await focusStepHeading();
@@ -385,8 +374,6 @@ const app = createApp({
         applyRunFailure(
           {
             boxes,
-            missingEditionList,
-            missingEditionTotal,
             selectedBoxIndex,
             selectedSetInfo,
             hoveredSegment,
@@ -411,13 +398,11 @@ const app = createApp({
       loading,
       uploadMatchState,
       uploadHint,
+      uploadReview,
       error,
       statusMessage,
       isFileDragOver,
       boxes,
-      missingEditionList,
-      missingEditionTotal,
-      resolutionSummary,
       boxCount,
       hasPlan,
       hasCurrentPlan,
@@ -580,6 +565,27 @@ const app = createApp({
           role="alert"
         ></cds-inline-notification>
 
+        <dl v-if="uploadReview" class="upload-counts">
+          <div>
+            <dt class="cds--type-label-01">Matched cards</dt>
+            <dd class="cds--type-productive-heading-03">{{ uploadReview.matchedCount.toLocaleString() }}</dd>
+          </div>
+          <div>
+            <dt class="cds--type-label-01">Unmatched cards</dt>
+            <dd class="cds--type-productive-heading-03">{{ uploadReview.unmatchedCount.toLocaleString() }}</dd>
+          </div>
+        </dl>
+
+        <cds-inline-notification
+          v-if="uploadReview?.unmatchedCount"
+          class="upload-warning"
+          kind="warning"
+          title="Unmatched cards will be excluded"
+          subtitle="You can continue to Options and build a plan. These cards will not be included in boxes."
+          status-icon-description="Warning"
+          hide-close-button
+        ></cds-inline-notification>
+
         <div class="controls-secondary">
           <span class="run-caption cds--type-helper-text-01">CSV files are processed in your browser.</span>
           <button
@@ -686,22 +692,6 @@ const app = createApp({
                 <OptionHelp id="native-language-help" label="More about native language" :text="optionDescriptions['native-language']" />
               </cds-tile>
             </li>
-            <li>
-              <cds-tile class="option-checkbox-tile">
-                <div class="option-checkbox-control">
-                  <cds-checkbox
-                    id="resolve-scryfall"
-                    :checked="settingRefs['resolve-scryfall']"
-                    @cds-checkbox-changed="settingRefs['resolve-scryfall'] = $event.detail.checked"
-                  >
-                    <span>Resolve collector numbers from Scryfall</span>
-                    <span class="cds--visually-hidden">{{ optionDescriptions['resolve-scryfall'] }}</span>
-                  </cds-checkbox>
-                  <span class="option-checkbox-state" :class="{ 'option-checkbox-state--on': settingRefs['resolve-scryfall'] }" aria-hidden="true">{{ settingRefs['resolve-scryfall'] ? 'On' : 'Off' }}</span>
-                </div>
-                <OptionHelp id="resolve-scryfall-help" label="More about resolving collector numbers" :text="optionDescriptions['resolve-scryfall']" />
-              </cds-tile>
-            </li>
           </ul>
         </fieldset>
 
@@ -801,13 +791,13 @@ const app = createApp({
         </template>
       </section>
 
-      <section v-if="currentStep === 3 && missingEditionList.length" class="review-panel cds--tile section-gap">
+      <section v-if="currentStep === 1 && uploadReview?.unmatchedCards.length" class="review-panel cds--tile section-gap" aria-labelledby="review-heading">
         <div class="section-heading review-heading">
           <span class="section-index section-index--review">!</span>
           <div>
             <p class="eyebrow cds--type-label-01">A FEW THINGS NEED A LOOK</p>
-            <h2 class="cds--type-productive-heading-03">Review unmatched cards</h2>
-            <p class="section-description cds--type-body-compact-01">{{ missingEditionTotal }} {{ missingEditionTotal === 1 ? 'card needs' : 'cards need' }} an edition check.</p>
+            <h2 id="review-heading" class="cds--type-productive-heading-03">Review unmatched cards</h2>
+            <p class="section-description cds--type-body-compact-01">{{ uploadReview.unmatchedCount }} {{ uploadReview.unmatchedCount === 1 ? 'card needs' : 'cards need' }} an edition check.</p>
           </div>
         </div>
         <ul class="cds--accordion cds--accordion--start">
@@ -820,22 +810,22 @@ const app = createApp({
             </button>
             <div class="cds--accordion__wrapper">
               <div id="review-list-content" class="cds--accordion__content">
-                <p v-if="resolutionSummary" class="cds--type-body-compact-01 review-resolution-note">{{ resolutionSummary }}</p>
+                <p v-if="uploadReview.resolutionSummary" class="cds--type-body-compact-01 review-resolution-note">{{ uploadReview.resolutionSummary }}</p>
                 <div class="missing-table-scroll" role="region" aria-label="Unmatched cards table" :tabindex="reviewOpen ? 0 : -1">
                 <table class="missing-table cds--data-table cds--data-table--compact">
                   <thead>
                     <tr>
-                      <th>Count</th>
-                      <th>Name</th>
-                      <th>Edition</th>
-                      <th>Language</th>
-                      <th>Code</th>
-                      <th>Reason</th>
+                      <th scope="col">Count</th>
+                      <th scope="col">Name</th>
+                      <th scope="col">Edition</th>
+                      <th scope="col">Language</th>
+                      <th scope="col">Code</th>
+                      <th scope="col">Reason</th>
                     </tr>
                   </thead>
                   <tbody>
                     <tr
-                      v-for="m in missingEditionList"
+                      v-for="m in uploadReview.unmatchedCards"
                       :key="m.reason + m.name + m.edition + m.language + m.code"
                       class="missing-row cds--type-body-compact-01"
                       :class="{ 'missing-row-link': m.scryfallId }"

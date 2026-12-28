@@ -64,23 +64,26 @@ test("given a resolved identifier and a failed identifier when matching then onl
   assert.equal(result.resolutionSummary, "Resolved 2 review cards by Scryfall ID (3 -> 1). 1 Scryfall ID lookups failed.");
 });
 
-test("given resolution is disabled when matching then an identifier is not looked up and the existing classification is preserved", async () => {
+test("given an identifier when matching then Scryfall is always consulted without an opt-out", async () => {
   const csv = [
     header,
     "Lightning Bolt,,,2,161,English,found",
   ].join("\n");
   let lookups = 0;
-  const result = await matchInventory(csv, { resolveScryfall: false }, services({
+  const result = await matchInventory(csv, {}, services({
     resolveIdentifiers: async () => {
       lookups++;
-      return { resolvedByIdentifier: {}, unresolvedIdentifiers: [] };
+      return {
+        resolvedByIdentifier: { found: { code: "lea", name: "Limited Edition Alpha", collectorNumber: "161" } },
+        unresolvedIdentifiers: [],
+      };
     },
   }));
 
-  assert.equal(lookups, 0);
-  assert.equal(result.matchedCount, 0);
-  assert.equal(result.unmatchedCount, 2);
-  assert.equal(result.resolutionSummary, "Resolved 0 review cards by Scryfall ID (2 -> 2).");
+  assert.equal(lookups, 1);
+  assert.equal(result.matchedCount, 2);
+  assert.equal(result.unmatchedCount, 0);
+  assert.equal(result.resolutionSummary, "Resolved 2 review cards by Scryfall ID (2 -> 0).");
 });
 
 test("given a failed Scryfall data request when matching then the failure is propagated", async () => {

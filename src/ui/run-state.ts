@@ -7,8 +7,6 @@
 export function resetRunOutputRefs(refs, { preserveOutput = false } = {}) {
   if (!preserveOutput) {
     refs.boxes.value = [];
-    refs.missingEditionList.value = [];
-    refs.missingEditionTotal.value = 0;
   }
   refs.selectedBoxIndex.value = null;
   refs.selectedSetInfo.value = null;
@@ -62,18 +60,17 @@ export function createUploadMatching<Input, Result>(
 }
 
 export function createInventoryMatchCache<Result>() {
-  let current: { key: string; resolveScryfall: boolean; promise: Promise<Result> } | null = null;
+  let current: { key: string; promise: Promise<Result> } | null = null;
 
   return {
     clear() {
       current = null;
     },
-    get(key: string, resolveScryfall: boolean, match: () => Promise<Result>): Promise<Result> {
-      if (current?.key === key && current.resolveScryfall === resolveScryfall) return current.promise;
+    get(key: string, match: () => Promise<Result>): Promise<Result> {
+      if (current?.key === key) return current.promise;
 
       const entry = {
         key,
-        resolveScryfall,
         promise: match().catch((error: unknown) => {
           if (current === entry) current = null;
           throw error;

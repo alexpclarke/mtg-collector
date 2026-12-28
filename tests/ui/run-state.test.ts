@@ -7,12 +7,10 @@ function ref(value) {
   return { value };
 }
 
-test("given prior run output state when resetting outputs then stale boxes and review data are cleared", () => {
+test("given prior run output state when resetting outputs then stale boxes and transient selections are cleared", () => {
   // Setup
   const refs = {
     boxes: ref([{ label: "2020", totalCount: 100, sets: [] }]),
-    missingEditionList: ref([{ name: "Card" }]),
-    missingEditionTotal: ref(7),
     selectedBoxIndex: ref(2),
     selectedSetInfo: ref({ code: "abc" }),
     hoveredSegment: ref({ boxIndex: 1 }),
@@ -23,8 +21,6 @@ test("given prior run output state when resetting outputs then stale boxes and r
 
   // Verify
   assert.deepEqual(refs.boxes.value, []);
-  assert.deepEqual(refs.missingEditionList.value, []);
-  assert.equal(refs.missingEditionTotal.value, 0);
   assert.equal(refs.selectedBoxIndex.value, null);
   assert.equal(refs.selectedSetInfo.value, null);
   assert.equal(refs.hoveredSegment.value, null);
@@ -34,8 +30,6 @@ test("given a run failure when applying failure state then outputs are cleared a
   // Setup
   const refs = {
     boxes: ref([{ label: "2020", totalCount: 100, sets: [] }]),
-    missingEditionList: ref([{ name: "Card" }]),
-    missingEditionTotal: ref(7),
     selectedBoxIndex: ref(2),
     selectedSetInfo: ref({ code: "abc" }),
     hoveredSegment: ref({ boxIndex: 1 }),
@@ -47,8 +41,6 @@ test("given a run failure when applying failure state then outputs are cleared a
 
   // Verify
   assert.deepEqual(refs.boxes.value, []);
-  assert.deepEqual(refs.missingEditionList.value, []);
-  assert.equal(refs.missingEditionTotal.value, 0);
   assert.equal(refs.selectedBoxIndex.value, null);
   assert.equal(refs.selectedSetInfo.value, null);
   assert.equal(refs.hoveredSegment.value, null);
@@ -59,8 +51,6 @@ test("given a previous plan when a rebuild fails then the output is preserved an
   const boxes = [{ label: "2020", totalCount: 100, sets: [] }];
   const refs = {
     boxes: ref(boxes),
-    missingEditionList: ref([{ name: "Card" }]),
-    missingEditionTotal: ref(7),
     selectedBoxIndex: ref(2),
     selectedSetInfo: ref({ code: "abc" }),
     hoveredSegment: ref({ boxIndex: 1 }),
@@ -70,8 +60,6 @@ test("given a previous plan when a rebuild fails then the output is preserved an
   applyRunFailure(refs, new Error("Failed to fetch ./data/sets.json.gz: 503"), { preserveOutput: true });
 
   assert.equal(refs.boxes.value, boxes);
-  assert.deepEqual(refs.missingEditionList.value, [{ name: "Card" }]);
-  assert.equal(refs.missingEditionTotal.value, 7);
   assert.equal(refs.selectedBoxIndex.value, null);
   assert.equal(refs.selectedSetInfo.value, null);
   assert.equal(refs.hoveredSegment.value, null);
@@ -94,38 +82,37 @@ test("given a packing error when displaying it then network failures are explain
   assert.equal(toRunErrorMessage(new Error("Box capacity must be a positive number.")), "Box capacity must be a positive number.");
 });
 
-test("given repeated builds when only packing options change then matching is reused for the same file and matching setting", async () => {
+test("given repeated builds when only packing options change then matching is reused for the same file", async () => {
   const cache = createInventoryMatchCache<number>();
   let matches = 0;
   const match = async () => ++matches;
 
-  assert.equal(await cache.get("file", true, match), 1);
-  assert.equal(await cache.get("file", true, match), 1);
-  assert.equal(await cache.get("file", false, match), 2);
-  assert.equal(await cache.get("another-file", false, match), 3);
-  assert.equal(matches, 3);
+  assert.equal(await cache.get("file", match), 1);
+  assert.equal(await cache.get("file", match), 1);
+  assert.equal(await cache.get("another-file", match), 2);
+  assert.equal(matches, 2);
 });
 
 test("given a failed match when retrying then the cache does not keep the rejection", async () => {
   const cache = createInventoryMatchCache<number>();
   const failure = new Error("matching failed");
 
-  await assert.rejects(cache.get("file", true, async () => { throw failure; }), failure);
-  assert.equal(await cache.get("file", true, async () => 2), 2);
+  await assert.rejects(cache.get("file", async () => { throw failure; }), failure);
+  assert.equal(await cache.get("file", async () => 2), 2);
 });
 
 test("given a clear while matching when an older request settles then it cannot replace a newer cached result", async () => {
   const cache = createInventoryMatchCache<number>();
   let resolveOld: (_value: number) => void = () => {};
-  const old = cache.get("old", true, () => new Promise((resolve) => { resolveOld = resolve; }));
-  const sameOld = cache.get("old", true, async () => 99);
+  const old = cache.get("old", () => new Promise((resolve) => { resolveOld = resolve; }));
+  const sameOld = cache.get("old", async () => 99);
   assert.equal(sameOld, old);
 
   cache.clear();
-  assert.equal(await cache.get("new", true, async () => 2), 2);
+  assert.equal(await cache.get("new", async () => 2), 2);
   resolveOld(1);
   assert.equal(await old, 1);
-  assert.equal(await cache.get("new", true, async () => 99), 2);
+  assert.equal(await cache.get("new", async () => 99), 2);
 });
 
 test("given a selected file when upload matching starts then loading and ready states are published", async () => {
