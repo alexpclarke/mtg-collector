@@ -21,6 +21,30 @@ export function canNavigateWorkflowStep(step, hasFile, hasPlan) {
   return step === 3 && hasPlan;
 }
 
+export function createInventoryMatchCache<Result>() {
+  let current: { key: string; resolveScryfall: boolean; promise: Promise<Result> } | null = null;
+
+  return {
+    clear() {
+      current = null;
+    },
+    get(key: string, resolveScryfall: boolean, match: () => Promise<Result>): Promise<Result> {
+      if (current?.key === key && current.resolveScryfall === resolveScryfall) return current.promise;
+
+      const entry = {
+        key,
+        resolveScryfall,
+        promise: match().catch((error: unknown) => {
+          if (current === entry) current = null;
+          throw error;
+        }),
+      };
+      current = entry;
+      return entry.promise;
+    },
+  };
+}
+
 export function workflowStepState(step, currentStep, hasFile, hasPlan) {
   if (step === currentStep) return "current";
   if ((step === 1 && hasFile) || (step > 1 && hasPlan)) return "complete";

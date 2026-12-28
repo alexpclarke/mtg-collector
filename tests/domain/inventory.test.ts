@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { matchInventory, readInventoryCsv } from "../../src/domain/inventory.ts";
+import { groupInventory, groupMatchedInventory, matchInventory, readInventoryCsv } from "../../src/domain/inventory.ts";
 import type { InventoryMatchingServices, ScryfallSet } from "../../src/domain/inventory.ts";
+import { parseRows } from "../../src/domain/parsing.ts";
 import { applyResolutionToInventoryRows } from "../../src/services/scryfall.ts";
 
 const sets: ScryfallSet[] = [
@@ -94,6 +95,86 @@ test("given a malformed CSV when reading then the parser error is surfaced", asy
   const csv = `${header}\n"Unclosed,lea,1`;
 
   await assert.rejects(readInventoryCsv(csv), /Could not parse inventory CSV/);
+});
+
+test("given cached matching when packing options change then grouping can change without rereading or resolving cards", async () => {
+  const csv = [
+    header,
+    "Lightning Bolt,Limited Edition Alpha,lea,2,161,Japanese,",
+    "Blank Language,Limited Edition Alpha,lea,1,1,,",
+    "Unknown Year,Unknown Set,zzz,3,7,Japanese,",
+    "Missing Edition,Unknown,,4,8,English,",
+  ].join("\n");
+  let loads = 0;
+  const matching = await matchInventory(csv, {}, services({
+    loadSets: async () => {
+      loads++;
+      return { sets };
+    },
+  }));
+  const initial = groupInventory(matching.matches);
+  const integrated = groupMatchedInventory(matching, { separateForeignLanguage: false });
+  const japaneseNative = groupMatchedInventory(matching, { nativeLanguage: "Japanese" });
+  const groupedAgain = groupInventory(matching.matches);
+
+  assert.equal(loads, 1);
+  assert.equal(initial.matchedCount, 6);
+  assert.equal(initial.unmatchedCount, 4);
+  assert.deepEqual(initial.packable.find((set) => set.language === "Japanese")?.codes, ["LEA", "ZZZ"]);
+  assert.equal(integrated.matchedCount, 3);
+  assert.equal(integrated.unmatchedCount, 7);
+  assert.deepEqual(integrated.packable.map((set) => [set.code, set.count]), [["lea", 3]]);
+  assert.equal(japaneseNative.matchedCount, 3);
+  assert.equal(japaneseNative.unmatchedCount, 7);
+  assert.equal(japaneseNative.matchedCards.find((card) => card.name === "Blank Language")?.language, "Japanese");
+  assert.equal(integrated.mappings, matching.mappings);
+  assert.equal(japaneseNative.resolutionSummary, "Resolved 0 review cards by Scryfall ID (7 -> 7).");
+  assert.deepEqual(groupedAgain, initial);
+  assert.equal(matching.matches.rows.find((match) => match.card.name === "Blank Language")?.card.language, "");
+});
+
+test("given legacy parsing options when grouping cached matches then the existing parsing results are preserved", async () => {
+  const csv = [
+    header,
+    "Lightning Bolt,Limited Edition Alpha,lea,2,161,Japanese,",
+    "Unknown Year,Unknown Set,zzz,3,7,Japanese,",
+    "Missing Edition,Unknown,,4,8,English,",
+  ].join("\n");
+  const matching = await matchInventory(csv, {}, services());
+  const rows = await readInventoryCsv(csv);
+
+  for (const options of [{}, { separateForeignLanguage: false }, { nativeLanguage: "Japanese" }]) {
+    const grouped = groupMatchedInventory(matching, options);
+    const legacy = parseRows(rows, matching.mappings, options.separateForeignLanguage ?? true, options.nativeLanguage ?? "English");
+    assert.deepEqual(grouped.packable, legacy.packable);
+    assert.deepEqual(grouped.unmatchedCards, legacy.missingEditionList);
+    assert.equal(grouped.unmatchedCount, legacy.missingEditionTotal);
+  }
+});
+
+test("given resolved cards and an unknown-year foreign card when regrouping then the resolution summary reflects the new options", async () => {
+  const csv = [
+    header,
+    "Lightning Bolt,,,2,161,English,found",
+    "Unknown Year,Unknown Set,zzz,3,7,Japanese,",
+  ].join("\n");
+  let lookups = 0;
+  const matching = await matchInventory(csv, {}, services({
+    resolveIdentifiers: async () => {
+      lookups++;
+      return {
+        resolvedByIdentifier: { found: { code: "lea", name: "Limited Edition Alpha", collectorNumber: "161" } },
+        unresolvedIdentifiers: [],
+      };
+    },
+  }));
+
+  assert.equal(matching.resolutionSummary, "Resolved 2 review cards by Scryfall ID (2 -> 0).");
+  const regrouped = groupMatchedInventory(matching, { separateForeignLanguage: false });
+
+  assert.equal(regrouped.unmatchedCount, 3);
+  assert.equal(regrouped.resolutionSummary, "Resolved 2 review cards by Scryfall ID (5 -> 3).");
+  assert.equal(lookups, 1);
 });
 
 test("given an uploaded File when reading then headers and empty lines are handled as for CSV text", async (context) => {

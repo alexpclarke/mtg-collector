@@ -1,45 +1,13 @@
 import Papa from "papaparse";
 import { Language } from "./language.ts";
-import { parseRows } from "./parsing.ts";
+import { groupInventory, matchRows } from "./parsing.ts";
+import type { InventoryCard, InventoryGroupingOptions, InventoryGroupingResult, InventoryMatches, InventorySet, UnmatchedInventoryCard } from "./parsing.ts";
 import { buildSetMappings } from "./sets.ts";
 
-export type InventoryRow = Record<string, string>;
+export type { InventoryRow, InventoryCard, InventoryMatches, InventorySet, UnmatchedInventoryCard } from "./parsing.ts";
+import type { InventoryRow } from "./parsing.ts";
 
-export interface InventoryCard {
-  name: string;
-  count: number;
-  collectorNumber: string;
-  foil: boolean;
-  scryfallId: string | null;
-  setCode: string;
-  setName: string;
-  setReleasedAt: string | null;
-  language: string;
-}
-
-export interface InventorySet {
-  code: string;
-  name: string;
-  count: number;
-  year: number | null;
-  releasedAt: string | null;
-  setType: string;
-  hasParentSet: boolean;
-  cards: InventoryCard[];
-  language?: string;
-  codes?: string[];
-}
-
-export interface UnmatchedInventoryCard {
-  name: string;
-  edition: string;
-  language: string;
-  code: string;
-  collectorNumber: string;
-  reason: string;
-  count: number;
-  scryfallId: string | null;
-}
+export { groupInventory } from "./parsing.ts";
 
 export interface ScryfallSet {
   code?: string;
@@ -58,9 +26,7 @@ export interface ScryfallResolution {
   language?: string;
 }
 
-export interface InventoryMatchingOptions {
-  separateForeignLanguage?: boolean;
-  nativeLanguage?: string;
+export interface InventoryMatchingOptions extends InventoryGroupingOptions {
   resolveScryfall?: boolean;
 }
 
@@ -79,6 +45,10 @@ export interface InventoryMatchingResult {
   matchedCount: number;
   unmatchedCount: number;
   packable: InventorySet[];
+  matches: InventoryMatches;
+  initialMatches: InventoryMatches;
+  groupingOptions: Required<InventoryGroupingOptions>;
+  unresolvedIdentifiers: string[];
   mappings: ReturnType<typeof buildSetMappings>;
   resolutionSummary: string;
 }
@@ -109,6 +79,37 @@ export async function readInventoryCsv(input: File | string): Promise<InventoryR
   });
 }
 
+function summarizeResolution(firstCount: number, unmatchedCount: number, unresolvedIdentifiers: string[]) {
+  if (!firstCount) return "";
+  const resolvedCount = Math.max(0, firstCount - unmatchedCount);
+  const unresolvedPart = unresolvedIdentifiers.length
+    ? ` ${unresolvedIdentifiers.length} Scryfall ID lookups failed.`
+    : "";
+  return `Resolved ${resolvedCount} review cards by Scryfall ID (${firstCount} -> ${unmatchedCount}).${unresolvedPart}`;
+}
+
+export function groupMatchedInventory(
+  matching: InventoryMatchingResult,
+  options: InventoryGroupingOptions = {},
+): InventoryGroupingResult & Pick<InventoryMatchingResult, "mappings" | "resolutionSummary"> {
+  const separateForeignLanguage = options.separateForeignLanguage ?? true;
+  const nativeLanguage = options.nativeLanguage ?? Language.English.name;
+  if (matching.groupingOptions.separateForeignLanguage === separateForeignLanguage && matching.groupingOptions.nativeLanguage === nativeLanguage) {
+    return matching;
+  }
+
+  const groupingOptions = { separateForeignLanguage, nativeLanguage };
+  const grouped = groupInventory(matching.matches, groupingOptions);
+  const firstCount = matching.matches === matching.initialMatches
+    ? grouped.unmatchedCount
+    : groupInventory(matching.initialMatches, groupingOptions).unmatchedCount;
+  return {
+    ...grouped,
+    mappings: matching.mappings,
+    resolutionSummary: summarizeResolution(firstCount, grouped.unmatchedCount, matching.unresolvedIdentifiers),
+  };
+}
+
 export async function matchInventory(
   input: File | string,
   options: InventoryMatchingOptions,
@@ -119,9 +120,11 @@ export async function matchInventory(
   const resolveScryfall = options.resolveScryfall ?? true;
   const [{ sets }, rows] = await Promise.all([services.loadSets(), readInventoryCsv(input)]);
   const mappings = buildSetMappings(sets);
-  const firstPass = parseRows(rows, mappings, separateForeignLanguage, nativeLanguage);
+  const initialMatches = matchRows(rows, mappings);
+  let matches = initialMatches;
+  const groupingOptions = { separateForeignLanguage, nativeLanguage };
+  const firstPass = groupInventory(initialMatches, groupingOptions);
 
-  let rowsToParse = rows;
   let unresolvedIdentifiers: string[] = [];
   const identifiers = rows
     .map((row) => String(row["Scryfall ID"] || "").trim())
@@ -131,26 +134,11 @@ export async function matchInventory(
     const resolution = await services.resolveIdentifiers(identifiers);
     unresolvedIdentifiers = resolution.unresolvedIdentifiers;
     if (Object.keys(resolution.resolvedByIdentifier).length) {
-      rowsToParse = services.applyResolution(rows, resolution.resolvedByIdentifier);
+      matches = matchRows(services.applyResolution(rows, resolution.resolvedByIdentifier), mappings);
     }
   }
 
-  const parsed = parseRows(rowsToParse, mappings, separateForeignLanguage, nativeLanguage);
-  const packable: InventorySet[] = parsed.packable;
-  const matchedCards = packable.flatMap((set) => set.cards);
-  const unmatchedCards: UnmatchedInventoryCard[] = parsed.missingEditionList;
-  const matchedCount = matchedCards.reduce((total, card) => total + card.count, 0);
-  const unmatchedCount = unmatchedCards.reduce((total, card) => total + card.count, 0);
-  let resolutionSummary = "";
-
-  const firstCount = firstPass.missingEditionTotal;
-  const resolvedCount = Math.max(0, firstCount - unmatchedCount);
-  if (firstCount > 0) {
-    const unresolvedPart = unresolvedIdentifiers.length
-      ? ` ${unresolvedIdentifiers.length} Scryfall ID lookups failed.`
-      : "";
-    resolutionSummary = `Resolved ${resolvedCount} review cards by Scryfall ID (${firstCount} -> ${unmatchedCount}).${unresolvedPart}`;
-  }
-
-  return { matchedCards, unmatchedCards, matchedCount, unmatchedCount, packable, mappings, resolutionSummary };
+  const parsed = matches === initialMatches ? firstPass : groupInventory(matches, groupingOptions);
+  const resolutionSummary = summarizeResolution(firstPass.unmatchedCount, parsed.unmatchedCount, unresolvedIdentifiers);
+  return { ...parsed, matches, initialMatches, groupingOptions, unresolvedIdentifiers, mappings, resolutionSummary };
 }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resetRunOutputRefs, applyRunFailure, canNavigateWorkflowStep, workflowStepState, toRunErrorMessage } from "../../src/ui/run-state.ts";
+import { resetRunOutputRefs, applyRunFailure, canNavigateWorkflowStep, workflowStepState, toRunErrorMessage, createInventoryMatchCache } from "../../src/ui/run-state.ts";
 
 function ref(value) {
   return { value };
@@ -91,4 +91,38 @@ test("given a previous plan when inputs change then output remains navigable and
 test("given a packing error when displaying it then network failures are explained and validation errors stay specific", () => {
   assert.equal(toRunErrorMessage(new TypeError("Failed to fetch")), "Could not load the Scryfall data. Check your connection and try again.");
   assert.equal(toRunErrorMessage(new Error("Box capacity must be a positive number.")), "Box capacity must be a positive number.");
+});
+
+test("given repeated builds when only packing options change then matching is reused for the same file and matching setting", async () => {
+  const cache = createInventoryMatchCache<number>();
+  let matches = 0;
+  const match = async () => ++matches;
+
+  assert.equal(await cache.get("file", true, match), 1);
+  assert.equal(await cache.get("file", true, match), 1);
+  assert.equal(await cache.get("file", false, match), 2);
+  assert.equal(await cache.get("another-file", false, match), 3);
+  assert.equal(matches, 3);
+});
+
+test("given a failed match when retrying then the cache does not keep the rejection", async () => {
+  const cache = createInventoryMatchCache<number>();
+  const failure = new Error("matching failed");
+
+  await assert.rejects(cache.get("file", true, async () => { throw failure; }), failure);
+  assert.equal(await cache.get("file", true, async () => 2), 2);
+});
+
+test("given a clear while matching when an older request settles then it cannot replace a newer cached result", async () => {
+  const cache = createInventoryMatchCache<number>();
+  let resolveOld: (_value: number) => void = () => {};
+  const old = cache.get("old", true, () => new Promise((resolve) => { resolveOld = resolve; }));
+  const sameOld = cache.get("old", true, async () => 99);
+  assert.equal(sameOld, old);
+
+  cache.clear();
+  assert.equal(await cache.get("new", true, async () => 2), 2);
+  resolveOld(1);
+  assert.equal(await old, 1);
+  assert.equal(await cache.get("new", true, async () => 99), 2);
 });

@@ -15,11 +15,12 @@ import "@carbon/web-components/es/components/select/select.js";
 import "@carbon/web-components/es/components/select/select-item.js";
 import "@carbon/web-components/es/components/skip-to-content/index.js";
 import "@carbon/web-components/es/components/tile/tile.js";
-import { resetRunOutputRefs, applyRunFailure, canNavigateWorkflowStep, workflowStepState } from "./ui/run-state.ts";
+import { resetRunOutputRefs, applyRunFailure, canNavigateWorkflowStep, workflowStepState, createInventoryMatchCache } from "./ui/run-state.ts";
 import { loadScryfallSets, fetchScryfallDataTimestamp, resolveCardsByIdentifier, applyResolutionToInventoryRows, buildScryfallCardUrl } from "./services/scryfall.ts";
 import { FOREIGN_BOX_LABEL } from "./domain/constants.ts";
 import "./ui/theme.ts";
-import { matchInventory } from "./domain/inventory.ts";
+import { groupMatchedInventory, matchInventory } from "./domain/inventory.ts";
+import type { InventoryMatchingResult } from "./domain/inventory.ts";
 import { languageAbbreviation, formatSetCode, packSetsIntoBoxes, isForeignBoxLabel, formatForeignCodes, foreignCardsBySet } from "./domain/parsing.ts";
 import { Language } from "./domain/language.ts";
 import { colorForIndex } from "./ui/colors.ts";
@@ -94,6 +95,9 @@ const app = createApp({
     function fileFingerprint(f) {
       return f ? `${f.name}|${f.size}|${f.lastModified}` : null;
     }
+
+    const inventoryMatchCache = createInventoryMatchCache<InventoryMatchingResult>();
+    watch(file, () => inventoryMatchCache.clear());
 
     const reviewOpen = ref(false);
     const boxModalEl = ref(null);
@@ -297,21 +301,28 @@ const app = createApp({
       loading.value = true;
       statusMessage.value = "Building packing plan.";
       try {
-        const parsed = await matchInventory(file.value, {
+        const fileToMatch = file.value;
+        const fileKey = fileFingerprint(fileToMatch);
+        const groupingOptions = {
           separateForeignLanguage: settingRefs["separate-foreign"],
           nativeLanguage: settingRefs["native-language"],
+        };
+        const matching = await inventoryMatchCache.get(fileKey, settingRefs["resolve-scryfall"], () => matchInventory(fileToMatch, {
+          ...groupingOptions,
           resolveScryfall: settingRefs["resolve-scryfall"],
         }, {
           loadSets: loadScryfallSets,
           resolveIdentifiers: resolveCardsByIdentifier,
           applyResolution: applyResolutionToInventoryRows,
-        });
+        }));
+        if (fileFingerprint(file.value) !== fileKey) return;
+        const parsed = groupMatchedInventory(matching, groupingOptions);
         const packed = packSetsIntoBoxes(parsed.packable, Number(settingRefs["box-capacity"]), {
           firstBoxStartYear: settingRefs["start-at-1993"] ? 1993 : null,
           packingStrategy: settingRefs["packing-strategy"],
           separateForeignLanguage: settingRefs["separate-foreign"],
           nativeLanguage: settingRefs["native-language"],
-          mappings: parsed.mappings,
+          mappings: matching.mappings,
         });
 
         let colorOffset = 0;
