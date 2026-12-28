@@ -4,7 +4,7 @@
 [![Deploy to GitHub Pages](https://github.com/alexpclarke/mtg-collector/actions/workflows/deploy.yml/badge.svg)](https://github.com/alexpclarke/mtg-collector/actions/workflows/deploy.yml)
 [![Scryfall data updated](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Falexpclarke.github.io%2Fmtg-collector%2Fdata%2Fdata-updated-at.json&query=%24.updatedAt&label=scryfall%20data%20updated)](https://alexpclarke.github.io/mtg-collector/)
 
-A browser-based Vue app for packing MTG inventory CSV data into box groups, with Scryfall set metadata lookup and review reporting.
+A browser-based Vue app for matching MTG inventory CSV data against Scryfall and packing matched cards into box groups.
 
 ## Requirements
 
@@ -22,7 +22,7 @@ A browser-based Vue app for packing MTG inventory CSV data into box groups, with
 - `src/ui/styles.scss` - App styles source (Sass)
 - `scripts/build.js` - Scryfall data sync script (`public/data/` output)
 - `tests/domain/` - Domain-level unit tests
-- `tests/ui/` - UI state unit tests
+- `tests/ui/` - UI state and Vue template-rendering tests
 - `tests/resources/` - CSV fixture resources (gitignored)
 
 ## Install
@@ -67,11 +67,21 @@ Run all unit tests:
 npm test
 ```
 
+Run TypeScript and lint checks separately:
+
+```bash
+npm run typecheck
+npm run lint
+```
+
 Current tests cover:
 
 - Collector and review sorting behavior
 - Oversized set chunking behavior
-- Run output reset/failure behavior
+- Inventory matching, cached regrouping, and unmatched-card packing
+- Upload loading, errors, retry, and stale-request handling
+- Rendered Upload, Options, and Output states
+- Run output reset and failure behavior
 
 ## Build / Compile
 
@@ -122,16 +132,17 @@ npm run sync:data
 3. Continue to Options and set box capacity.
 4. Click Build packing plan. Unmatched cards are excluded from boxes.
 
-The step navigation lets you return to Upload or Options. After a successful run, Output remains available if you change the file or settings; it shows the previous plan until you rebuild it. A failed rebuild preserves that previous plan. If every card is unmatched, Output confirms that no boxes were created and links back to Upload for the current file.
+The step navigation lets you return to Upload or Options. Matching results stay available when navigating back to Upload for the same file; changing packing options does not reread the CSV or repeat Scryfall lookups. After a successful run, Output remains available if you change the file or settings; it shows the previous plan until you rebuild it. A failed rebuild preserves that previous plan. If every card is unmatched, Output confirms that no boxes were created and links back to Upload for the current file.
 
 The app will:
 
 - Parse CSV rows
-- Fetch/cache Scryfall set metadata in browser localStorage
+- Fetch Scryfall set metadata and cache card ID resolutions in browser localStorage
 - Always attempt Scryfall ID-based resolution
 - Produce packed boxes and show unmatched cards on Upload
 
 ## Notes
 
 - Scryfall cache is stored in browser localStorage, not in repository JSON files.
+- Matched and unmatched totals use positive `Tradelist Count` values, not distinct CSV rows or the separate `Count` column.
 - CSV files under `tests/resources/` are ignored by git.
