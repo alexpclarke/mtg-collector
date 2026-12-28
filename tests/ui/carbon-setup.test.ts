@@ -119,3 +119,53 @@ test("given Options tiles when rendered then each has a labeled information togg
   assert.match(options, /:text="optionDescriptions\['box-capacity'\]"/);
   assert.match(css, /\.option-help \{\s*position: absolute;\s*inset-block-start: 0\.5rem;\s*inset-inline-end: 0\.5rem;/);
 });
+
+test("given Output when rendered then chart segments are buttons and only foreign boxes duplicate their tab stop", () => {
+  const template = readFileSync("src/main.ts", "utf8");
+
+  assert.match(template, /<button\s+v-for="\(s, idx\) in box\.sets"[\s\S]*:tabindex="isForeignBoxLabel\(box\.label\) \? 0 : -1"[\s\S]*aria-haspopup="dialog"/);
+  assert.match(template, /class="code-link cds--link"[\s\S]*:aria-label="\(s\.name \|\| formatSetCode\(s\.code\)\)/);
+  assert.match(template, /id="segment-tooltip"[\s\S]*role="tooltip"[\s\S]*@mouseenter="onSegmentTooltipEnter"[\s\S]*@mouseleave="onSegmentTooltipLeave"/);
+  assert.match(template, /:aria-describedby="isHoveredSegment\(i, idx\) \? 'segment-tooltip' : undefined"/);
+  assert.match(css, /\.segment-tooltip-floating \{[\s\S]*?pointer-events: auto;/);
+  assert.match(css, /\.code-link:hover,\s*\.active-code-link \{\s*color: var\(--cds-link-primary-hover\);/);
+  assert.doesNotMatch(css, /var\(--set-code-color/);
+});
+
+test("given Output set codes when hovered or focused then their link color meets AA contrast in light and dark themes", () => {
+  const light = declarations(":root,\n.cds--white,\n.cds--g10");
+  const dark = declarations(".cds--g90,\n.cds--g100");
+  const lightTokens = declarations(".cds--white");
+  const darkTokens = declarations(".cds--g100");
+
+  assert.ok(contrast(color(light, "app-accent-hover"), color(lightTokens, "cds-layer-01")) >= 4.5);
+  assert.ok(contrast(color(dark, "app-accent-hover"), color(darkTokens, "cds-layer-01")) >= 4.5);
+});
+
+test("given Output when rendered then summary tiles are removed while the box breakdown and set-code spacing remain", () => {
+  const template = readFileSync("src/main.ts", "utf8");
+
+  assert.doesNotMatch(template, /class="metrics"|class="metric-card|TOTAL INVENTORY|STORAGE PLAN|BOX CAPACITY/);
+  assert.doesNotMatch(css, /\.metrics|\.metric-card|\.metric-kicker|\.metric-value|\.metric-footnote/);
+  assert.match(template, /class="box-list-heading"[\s\S]*Box breakdown[\s\S]*\{\{ boxCount \}\}/);
+  assert.match(css, /\.codes \{[\s\S]*?padding: 0\.75rem;/);
+});
+
+test("given Output review rows when rendered then the table scrolls inside a labeled region and linked names are native anchors", () => {
+  const template = readFileSync("src/main.ts", "utf8");
+
+  assert.match(template, /aria-controls="review-list-content"/);
+  assert.match(template, /class="missing-table-scroll" role="region" aria-label="Unmatched cards table" :tabindex="reviewOpen \? 0 : -1"/);
+  assert.match(template, /<component :is="m\.scryfallId \? 'a' : 'span'"[\s\S]*:target="m\.scryfallId \? '_blank' : undefined"[\s\S]*@click\.stop/);
+  assert.doesNotMatch(template, /:tabindex="m\.scryfallId \? 0 : undefined"/);
+  assert.doesNotMatch(template, /:tabindex="card\.scryfallId \? 0 : undefined"/);
+  assert.match(css, /\.missing-table-scroll \{\s*max-width: 100%;\s*min-width: 0;\s*overflow-x: auto;/);
+  assert.match(css, /#review-list-content \{\s*padding-inline-end: 0;/);
+});
+
+test("given a nested set dialog when open then the outer box is inert and hidden from assistive technology", () => {
+  const template = readFileSync("src/main.ts", "utf8");
+
+  assert.match(template, /ref="boxModalEl"[\s\S]*:aria-modal="selectedSetInfo \? undefined : 'true'"[\s\S]*:aria-hidden="selectedSetInfo \? 'true' : undefined"[\s\S]*:inert="Boolean\(selectedSetInfo\)"/);
+  assert.match(template, /function openSet\(setInfo\) \{\s*setTrigger = document\.activeElement;/);
+});

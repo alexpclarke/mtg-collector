@@ -9,7 +9,6 @@ export function resetRunOutputRefs(refs, { preserveOutput = false } = {}) {
     refs.boxes.value = [];
     refs.missingEditionList.value = [];
     refs.missingEditionTotal.value = 0;
-    refs.totalCards.value = 0;
   }
   refs.selectedBoxIndex.value = null;
   refs.selectedSetInfo.value = null;

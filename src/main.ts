@@ -4,7 +4,7 @@
 // This file intentionally contains no business logic — it only wires together
 // the imported modules and exposes the resulting state/methods to the template.
 // @ts-nocheck
-import { createApp, ref, reactive, computed, watch, nextTick } from "vue";
+import { createApp, ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from "vue";
 import Papa from "papaparse";
 import "./ui/styles.scss";
 import "@carbon/web-components/es/components/checkbox/checkbox.js";
@@ -25,7 +25,8 @@ import { languageAbbreviation, formatSetCode, parseRows, packSetsIntoBoxes, isFo
 import { Language } from "./domain/language.ts";
 import { colorForIndex } from "./ui/colors.ts";
 import { getTooltipPosition, cardsForBox, boxModalColumns, cardRowKey } from "./ui/layout.ts";
-import { openExternalLink, trapModalFocus } from "./ui/dom.ts";
+import { listenForEscape, openExternalLink, trapModalFocus } from "./ui/dom.ts";
+import { createSegmentTooltipVisibility } from "./ui/segment-tooltip.ts";
 import OptionHelp from "./ui/OptionHelp.vue";
 
 const app = createApp({
@@ -40,9 +41,17 @@ const app = createApp({
     const boxes = ref([]);
     const missingEditionList = ref([]);
     const missingEditionTotal = ref(0);
-    const totalCards = ref(0);
     const hoveredSegment = ref(null);
     const hoverPosition = ref({ x: 0, y: 0 });
+    const segmentTooltip = createSegmentTooltipVisibility(() => { hoveredSegment.value = null; });
+    let stopSegmentEscape: (() => void) | undefined;
+    onMounted(() => {
+      stopSegmentEscape = listenForEscape(document, () => Boolean(hoveredSegment.value), () => segmentTooltip.dismiss());
+    });
+    onUnmounted(() => {
+      stopSegmentEscape?.();
+      segmentTooltip.reset();
+    });
     const selectedBoxIndex = ref(null);
     const selectedSetInfo = ref(null);
     const resolutionSummary = ref("");
@@ -203,6 +212,7 @@ const app = createApp({
 
     // Records the hovered segment and updates the floating set-info tooltip position.
     function onSegmentEnter(boxIndex, segmentIndex, setInfo, event) {
+      if (!segmentTooltip.enter({ boxIndex, segmentIndex }, event.type === "focus" ? "focus" : "pointer")) return;
       hoveredSegment.value = { boxIndex, segmentIndex, setInfo };
       if (event?.clientX != null && event?.clientY != null) {
         hoverPosition.value = getTooltipPosition(event.clientX, event.clientY);
@@ -221,14 +231,8 @@ const app = createApp({
       }
     }
 
-    function onSegmentLeave(boxIndex, segmentIndex) {
-      if (
-        hoveredSegment.value &&
-        hoveredSegment.value.boxIndex === boxIndex &&
-        hoveredSegment.value.segmentIndex === segmentIndex
-      ) {
-        hoveredSegment.value = null;
-      }
+    function onSegmentLeave(boxIndex, segmentIndex, event) {
+      segmentTooltip.leave({ boxIndex, segmentIndex }, event.type === "blur" ? "focus" : "pointer");
     }
 
     function isHoveredSegment(boxIndex, segmentIndex) {
@@ -237,6 +241,13 @@ const app = createApp({
         hoveredSegment.value.boxIndex === boxIndex &&
         hoveredSegment.value.segmentIndex === segmentIndex
       );
+    }
+
+    function openSet(setInfo) {
+      setTrigger = document.activeElement;
+      segmentTooltip.reset();
+      hoveredSegment.value = null;
+      selectedSetInfo.value = setInfo;
     }
 
     watch(selectedBoxIndex, async (value, previous) => {
@@ -252,7 +263,6 @@ const app = createApp({
     watch(selectedSetInfo, async (value, previous) => {
       await nextTick();
       if (value) {
-        setTrigger = document.activeElement;
         setModalEl.value?.focus();
       } else if (previous && setTrigger?.isConnected) {
         setTrigger.focus();
@@ -283,11 +293,11 @@ const app = createApp({
         return;
       }
 
+      segmentTooltip.reset();
       resetRunOutputRefs({
         boxes,
         missingEditionList,
         missingEditionTotal,
-        totalCards,
         selectedBoxIndex,
         selectedSetInfo,
         hoveredSegment,
@@ -348,7 +358,6 @@ const app = createApp({
         activeSettings.value = { ...settingRefs };
         missingEditionList.value = parsed.missingEditionList;
         missingEditionTotal.value = parsed.missingEditionTotal;
-        totalCards.value = packed.reduce((acc, b) => acc + b.totalCount, 0);
 
         const firstCount = firstPass.missingEditionTotal;
         const resolvedCount = Math.max(0, firstCount - parsed.missingEditionTotal);
@@ -369,7 +378,6 @@ const app = createApp({
             boxes,
             missingEditionList,
             missingEditionTotal,
-            totalCards,
             selectedBoxIndex,
             selectedSetInfo,
             hoveredSegment,
@@ -399,7 +407,6 @@ const app = createApp({
       missingEditionList,
       missingEditionTotal,
       resolutionSummary,
-      totalCards,
       boxCount,
       hasPlan,
       hasCurrentPlan,
@@ -421,6 +428,9 @@ const app = createApp({
       onSegmentEnter,
       onSegmentMove,
       onSegmentLeave,
+      onSegmentTooltipEnter: segmentTooltip.enterTooltip,
+      onSegmentTooltipLeave: segmentTooltip.leaveTooltip,
+      openSet,
       isHoveredSegment,
       cardsForBox,
       boxModalColumns,
@@ -710,24 +720,6 @@ const app = createApp({
           </div>
         </div>
 
-        <div class="metrics">
-          <article class="metric-card cds--tile">
-            <span class="metric-kicker cds--type-label-01">TOTAL INVENTORY</span>
-            <strong class="metric-value cds--type-productive-heading-03">{{ totalCards.toLocaleString() }}</strong>
-            <span class="metric-footnote cds--type-helper-text-01">cards placed</span>
-          </article>
-          <article class="metric-card cds--tile">
-            <span class="metric-kicker cds--type-label-01">STORAGE PLAN</span>
-            <strong class="metric-value cds--type-productive-heading-03">{{ boxCount }}</strong>
-            <span class="metric-footnote cds--type-helper-text-01">{{ boxCount === 1 ? 'box planned' : 'boxes planned' }}</span>
-          </article>
-          <article class="metric-card metric-card--accent cds--tile">
-            <span class="metric-kicker cds--type-label-01">BOX CAPACITY</span>
-            <strong class="metric-value cds--type-productive-heading-03">{{ Number(activeSettings["box-capacity"]).toLocaleString() }}</strong>
-            <span class="metric-footnote cds--type-helper-text-01">cards per box</span>
-          </article>
-        </div>
-
         <div v-if="!boxes.length" class="results-empty cds--tile">
           <p class="cds--type-body-long-01">No boxes were created from this inventory. Go back to review the file or adjust your options.</p>
         </div>
@@ -741,27 +733,28 @@ const app = createApp({
           <section v-for="(box, i) in boxes" :key="i" class="box-card cds--tile">
             <div class="box-top">
               <div class="box-index cds--type-heading-compact-01">{{ String(i + 1).padStart(2, '0') }}</div>
-              <button type="button" class="box-label-link cds--link cds--type-productive-heading-03" @click="selectedBoxIndex = i">{{ box.label }}</button>
+              <button type="button" class="box-label-link cds--link cds--type-productive-heading-03" aria-haspopup="dialog" @click="selectedBoxIndex = i">{{ box.label }}</button>
               <div class="box-total cds--type-body-compact-01"><strong>{{ box.totalCount.toLocaleString() }}</strong><span> / {{ activeSettings["box-capacity"].toLocaleString() }} cards</span></div>
             </div>
 
-            <div class="track" role="group" :aria-label="box.label + ': ' + box.totalCount + ' cards across ' + box.sets.length + ' sets'">
-              <div
+            <div class="track" role="group" :aria-label="box.label + ': ' + box.totalCount + (box.totalCount === 1 ? ' card across ' : ' cards across ') + box.sets.length + (box.sets.length === 1 ? ' set' : ' sets')">
+              <button
                 v-for="(s, idx) in box.sets"
                 :key="idx + s.code"
+                type="button"
                 :class="['segment', { 'segment-active': isHoveredSegment(i, idx) }]"
-                tabindex="0"
-                :aria-label="(s.name || formatSetCode(s.code)) + ', ' + s.count + ' cards'"
+                :tabindex="isForeignBoxLabel(box.label) ? 0 : -1"
+                :aria-label="(s.name || formatSetCode(s.code)) + ', ' + s.count + (s.count === 1 ? ' card' : ' cards')"
+                :aria-describedby="isHoveredSegment(i, idx) ? 'segment-tooltip' : undefined"
+                aria-haspopup="dialog"
                 :style="{ width: Math.max(0.2, (s.count / Math.max(activeSettings['box-capacity'], box.totalCount)) * 100) + '%', background: colorForIndex(box.colorOffset + idx) }"
                 @mouseenter="onSegmentEnter(i, idx, s, $event)"
                 @mousemove="onSegmentMove($event)"
-                @mouseleave="onSegmentLeave(i, idx)"
+                @mouseleave="onSegmentLeave(i, idx, $event)"
                 @focus="onSegmentEnter(i, idx, s, $event)"
-                @blur="onSegmentLeave(i, idx)"
-                @click="selectedSetInfo = s"
-                @keydown.enter.prevent="selectedSetInfo = s"
-                @keydown.space.prevent="selectedSetInfo = s"
-              ></div>
+                @blur="onSegmentLeave(i, idx, $event)"
+                @click="openSet(s)"
+              ></button>
             </div>
 
             <div class="codes cds--code-snippet" v-if="!isForeignBoxLabel(box.label)">
@@ -770,15 +763,15 @@ const app = createApp({
                   type="button"
                   class="code-link cds--link"
                   :class="{ 'active-code-link': isHoveredSegment(i, idx) }"
-                  :style="{ '--set-code-color': colorForIndex(box.colorOffset + idx) }"
+                  :aria-label="(s.name || formatSetCode(s.code)) + ' (' + formatSetCode(s.code) + ')'"
+                  :aria-describedby="isHoveredSegment(i, idx) ? 'segment-tooltip' : undefined"
+                  aria-haspopup="dialog"
                   @mouseenter="onSegmentEnter(i, idx, s, $event)"
                   @mousemove="onSegmentMove($event)"
-                  @mouseleave="onSegmentLeave(i, idx)"
+                  @mouseleave="onSegmentLeave(i, idx, $event)"
                   @focus="onSegmentEnter(i, idx, s, $event)"
-                  @blur="onSegmentLeave(i, idx)"
-                  @click="selectedSetInfo = s"
-                  @keydown.enter.prevent="selectedSetInfo = s"
-                  @keydown.space.prevent="selectedSetInfo = s"
+                  @blur="onSegmentLeave(i, idx, $event)"
+                  @click="openSet(s)"
                 >
                   {{ formatSetCode(s.code) }}
                 </button><span v-if="idx < box.sets.length - 1">, </span>
@@ -799,15 +792,16 @@ const app = createApp({
         </div>
         <ul class="cds--accordion cds--accordion--start">
           <li class="cds--accordion__item" :class="{ 'cds--accordion__item--active': reviewOpen }">
-            <button type="button" class="cds--accordion__heading" :aria-expanded="String(reviewOpen)" @click="reviewOpen = !reviewOpen">
+            <button type="button" class="cds--accordion__heading" aria-controls="review-list-content" :aria-expanded="String(reviewOpen)" @click="reviewOpen = !reviewOpen">
               <svg class="cds--accordion__arrow" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
                 <path d="M6 3 5.3 3.7 9.6 8l-4.3 4.3.7.7L11 8z" />
               </svg>
               <p class="cds--accordion__title">View review list</p>
             </button>
             <div class="cds--accordion__wrapper">
-              <div class="cds--accordion__content">
+              <div id="review-list-content" class="cds--accordion__content">
                 <p v-if="resolutionSummary" class="cds--type-body-compact-01 review-resolution-note">{{ resolutionSummary }}</p>
+                <div class="missing-table-scroll" role="region" aria-label="Unmatched cards table" :tabindex="reviewOpen ? 0 : -1">
                 <table class="missing-table cds--data-table cds--data-table--compact">
                   <thead>
                     <tr>
@@ -825,13 +819,12 @@ const app = createApp({
                       :key="m.reason + m.name + m.edition + m.language + m.code"
                       class="missing-row cds--type-body-compact-01"
                       :class="{ 'missing-row-link': m.scryfallId }"
-                      :tabindex="m.scryfallId ? 0 : undefined"
                       @click="m.scryfallId && openExternalLink(buildScryfallCardUrl({ scryfallId: m.scryfallId, setCode: m.code, collectorNumber: m.collectorNumber, language: m.language }))"
-                      @keydown.enter.prevent="m.scryfallId && openExternalLink(buildScryfallCardUrl({ scryfallId: m.scryfallId, setCode: m.code, collectorNumber: m.collectorNumber, language: m.language }))"
-                      @keydown.space.prevent="m.scryfallId && openExternalLink(buildScryfallCardUrl({ scryfallId: m.scryfallId, setCode: m.code, collectorNumber: m.collectorNumber, language: m.language }))"
                     >
                       <td>{{ m.count }}x</td>
-                      <td>{{ m.name }}</td>
+                      <td>
+                        <component :is="m.scryfallId ? 'a' : 'span'" :class="{ 'cds--link': m.scryfallId }" :href="m.scryfallId ? buildScryfallCardUrl({ scryfallId: m.scryfallId, setCode: m.code, collectorNumber: m.collectorNumber, language: m.language }) : undefined" :target="m.scryfallId ? '_blank' : undefined" :rel="m.scryfallId ? 'noopener noreferrer' : undefined" @click.stop>{{ m.name }}</component>
+                      </td>
                       <td>{{ m.edition || '(blank edition)' }}</td>
                       <td>{{ m.language }}</td>
                       <td>{{ m.code || '-' }}</td>
@@ -839,6 +832,7 @@ const app = createApp({
                     </tr>
                   </tbody>
                 </table>
+                </div>
               </div>
             </div>
           </li>
@@ -856,8 +850,12 @@ const app = createApp({
 
       <div
         v-if="hoveredSegment"
+        id="segment-tooltip"
         class="segment-tooltip segment-tooltip-floating cds--tile cds--layer-three"
+        role="tooltip"
         :style="{ left: hoverPosition.x + 'px', top: hoverPosition.y + 'px', borderLeftColor: colorForIndex(boxes[hoveredSegment.boxIndex].colorOffset + hoveredSegment.segmentIndex) }"
+        @mouseenter="onSegmentTooltipEnter"
+        @mouseleave="onSegmentTooltipLeave"
       >
         <p class="cds--type-productive-heading-01">{{ hoveredSegment.setInfo.name || formatSetCode(hoveredSegment.setInfo.code) }}</p>
         <div
@@ -888,7 +886,9 @@ const app = createApp({
         ref="boxModalEl"
         class="cds--modal is-visible"
         role="dialog"
-        aria-modal="true"
+        :aria-modal="selectedSetInfo ? undefined : 'true'"
+        :aria-hidden="selectedSetInfo ? 'true' : undefined"
+        :inert="Boolean(selectedSetInfo)"
         aria-labelledby="box-modal-heading"
         tabindex="-1"
         @click.self="selectedBoxIndex = null"
@@ -919,7 +919,8 @@ const app = createApp({
                   <button
                     type="button"
                     class="set-header set-header-link cds--link cds--type-productive-heading-02"
-                    @click="selectedSetInfo = setGroup.setInfo"
+                    aria-haspopup="dialog"
+                    @click="openSet(setGroup.setInfo)"
                   >
                     {{ setGroup.setInfo.name }} ({{ formatSetCode(setGroup.setInfo.code) }})
                   </button>
@@ -929,10 +930,7 @@ const app = createApp({
                       v-for="card in setGroup.cards"
                       :key="cardRowKey(card)"
                       :class="{ 'card-row-link': card.scryfallId }"
-                      :tabindex="card.scryfallId ? 0 : undefined"
                       @click="card.scryfallId && openExternalLink(buildScryfallCardUrl(card))"
-                      @keydown.enter.prevent="card.scryfallId && openExternalLink(buildScryfallCardUrl(card))"
-                      @keydown.space.prevent="card.scryfallId && openExternalLink(buildScryfallCardUrl(card))"
                     >
                       <span class="card-count">{{ card.count }}x</span>
                       <span class="card-number" v-if="card.collectorNumber">{{ card.collectorNumber }}</span>
@@ -981,10 +979,7 @@ const app = createApp({
                     v-for="card in setGroup.cards"
                     :key="cardRowKey(card)"
                     :class="{ 'card-row-link': card.scryfallId }"
-                    :tabindex="card.scryfallId ? 0 : undefined"
                     @click="card.scryfallId && openExternalLink(buildScryfallCardUrl(card))"
-                    @keydown.enter.prevent="card.scryfallId && openExternalLink(buildScryfallCardUrl(card))"
-                    @keydown.space.prevent="card.scryfallId && openExternalLink(buildScryfallCardUrl(card))"
                   >
                     <span class="card-count">{{ card.count }}x</span>
                     <span class="card-number" v-if="card.collectorNumber">{{ card.collectorNumber }}</span>
@@ -999,10 +994,7 @@ const app = createApp({
                 v-for="card in (selectedSetInfo.cards || [])"
                 :key="cardRowKey(card)"
                 :class="{ 'card-row-link': card.scryfallId }"
-                :tabindex="card.scryfallId ? 0 : undefined"
                 @click="card.scryfallId && openExternalLink(buildScryfallCardUrl(card))"
-                @keydown.enter.prevent="card.scryfallId && openExternalLink(buildScryfallCardUrl(card))"
-                @keydown.space.prevent="card.scryfallId && openExternalLink(buildScryfallCardUrl(card))"
               >
                 <span class="card-count">{{ card.count }}x</span>
                 <span class="card-number" v-if="card.collectorNumber">{{ card.collectorNumber }}</span>

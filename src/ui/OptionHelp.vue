@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from "vue";
 import "@carbon/web-components/es/components/toggle-tip/toggletip.js";
-import { listenForOptionHelpEscape } from "./dom.ts";
+import { listenForEscape } from "./dom.ts";
 
 defineProps<{
   id: string;
@@ -19,7 +19,7 @@ let stopListening: (() => void) | undefined;
 
 onMounted(() => {
   if (tip.value) {
-    stopListening = listenForOptionHelpEscape(tip.value.ownerDocument, () => open.value, dismiss);
+    stopListening = listenForEscape(tip.value.ownerDocument, () => open.value, dismiss);
   }
 });
 

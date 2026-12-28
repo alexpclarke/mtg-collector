@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { listenForOptionHelpEscape, trapModalFocus } from "../../src/ui/dom.ts";
+import { listenForEscape, trapModalFocus } from "../../src/ui/dom.ts";
 
 test("given option help opened by hover when Escape is pressed elsewhere then it is dismissed without affecting other keys or closed tips", () => {
   const document = new EventTarget();
   let open = false;
   let dismissals = 0;
-  const stopListening = listenForOptionHelpEscape(document, () => open, () => {
+  const stopListening = listenForEscape(document, () => open, () => {
     open = false;
     dismissals++;
   });

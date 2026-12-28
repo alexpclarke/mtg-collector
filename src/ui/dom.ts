@@ -1,7 +1,7 @@
 // DOM utilities that perform direct manipulation outside of Vue's control.
 // Kept separate so the Vue layer (main.ts) stays declarative.
 
-export function listenForOptionHelpEscape(
+export function listenForEscape(
   target: Pick<EventTarget, "addEventListener" | "removeEventListener">,
   isOpen: () => boolean,
   dismiss: () => void,
